@@ -65,7 +65,7 @@ export default function Settings() {
           </FadeIn>
         ))}
       </View>
-      <T color={c.dim} size={11} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.6.2</T>
+      <T color={c.dim} size={11} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.6.3</T>
     </Screen>
   );
 }

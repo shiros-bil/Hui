@@ -115,11 +115,13 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
     else prefix = target.swipes[target.swipeIndex].text;
     chat = { ...chat, messages: chat.messages.map((m, i) => (i === idx ? target : m)) };
   }
+  let built: ReturnType<typeof buildFor>;
+  try {
+    built = buildFor(chat, { speaker, upToIndex: idx, continueText: mode.type === 'continue' ? prefix : undefined });
+  } catch (e: any) { return 'Ошибка сборки промпта: ' + String(e?.message ?? e); }
+  if (!built) return 'Ошибка сборки промпта';
   saveChat(chat);
   onUpdate?.();
-
-  const built = buildFor(chat, { speaker, upToIndex: idx, continueText: mode.type === 'continue' ? prefix : undefined });
-  if (!built) return 'Ошибка сборки промпта';
   const params = effectiveParams(chat, prov, built.speaker);
   const ctl = new AbortController();
   controllers.set(chatId, ctl);
@@ -156,8 +158,8 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
   } catch (e: any) {
     const aborted = e?.name === 'AbortError' || ctl.signal.aborted;
     const c = liveChat(chatId);
-    if (c && !aborted) {
-      // Remove empty assistant message / empty swipe on failure.
+    if (c) {
+      // Remove empty assistant message / empty swipe on failure or stop.
       const m = c.messages.find((x) => x.id === target.id);
       if (m && !m.swipes[m.swipeIndex].text) {
         if (mode.type === 'new') saveChat({ ...c, messages: c.messages.filter((x) => x.id !== target.id) });

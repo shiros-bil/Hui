@@ -95,6 +95,10 @@ async function ensureOk(res: any) {
 }
 
 /** Incremental SSE reader over fetch streaming body; falls back to whole-text parsing. */
+/** Non-SSE body text seen while reading a stream (plain JSON answers / errors). */
+const RAW = new WeakMap<object, string>();
+const rawOf = (res: any) => RAW.get(res) ?? '';
+
 export async function* sseEvents(res: any): AsyncGenerator<string> {
   const reader = res.body?.getReader?.();
   const decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
@@ -105,6 +109,8 @@ export async function* sseEvents(res: any): AsyncGenerator<string> {
     for (const ev of parts) {
       const data = ev.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, '')).join('\n');
       if (data) yield data;
+      // Keep non-SSE text (a plain JSON body / error some servers send despite stream:true) for the adapter.
+      else if (ev.trim() && !/^\s*(:|event:|id:|retry:)/.test(ev) && (RAW.get(res) ?? '').length < 20000) RAW.set(res, (RAW.get(res) ?? '') + ev);
     }
   };
   if (!reader || !decoder) { buf = await res.text(); yield* flush(true); return; }
@@ -211,6 +217,16 @@ const openaiAdapter: Adapter = {
       if (d) { text += d; req.onToken?.(d, text); }
     }
     if (thinking) text += '</think>';
+    if (!text && rawOf(res)) { // server answered with plain JSON instead of an event stream
+      const j = safeJson<any>(rawOf(res).trim(), null);
+      if (j?.error) throw new ApiError(500, j.error.message ?? JSON.stringify(j.error), 'other');
+      const m = j?.choices?.[0]?.message;
+      text = m?.content ?? j?.choices?.[0]?.text ?? '';
+      if (j?.usage) { pt = j.usage.prompt_tokens; ct = j.usage.completion_tokens; }
+      fr = j?.choices?.[0]?.finish_reason ?? fr;
+      if (!text) throw new ApiError(500, 'Непонятный ответ сервера: ' + rawOf(res).trim().slice(0, 300), 'other');
+    }
+    if (!text) throw new ApiError(500, `Модель вернула пустой ответ${fr ? ` (finish_reason: ${fr})` : ''}. Возможно, сработал фильтр модели или кончился лимит.`, 'other');
     return { text, promptTokens: pt, completionTokens: ct, cachedTokens: cached, headers: h, finishReason: fr };
   },
   async listModels(cfg, key, f) {
@@ -275,6 +291,8 @@ const anthropicAdapter: Adapter = {
       if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') { const add = (thinking ? '</think>\n\n' : '') + j.delta.text; thinking = false; text += add; req.onToken?.(add, text); }
     }
     if (thinking) text += '</think>';
+    if (!text && rawOf(res)) { const j = safeJson<any>(rawOf(res).trim(), null); throw new ApiError(500, j?.error?.message ?? ('Непонятный ответ сервера: ' + rawOf(res).trim().slice(0, 300)), 'other'); }
+    if (!text) throw new ApiError(500, `Модель вернула пустой ответ${fr ? ` (stop_reason: ${fr})` : ''}.`, 'other');
     return { text, promptTokens: pt, completionTokens: ct, cachedTokens: cached, headers: h, finishReason: fr };
   },
   async listModels(cfg, key, f) {
@@ -328,6 +346,8 @@ const geminiAdapter: Adapter = {
       if (j.candidates?.[0]?.finishReason) fr = j.candidates[0].finishReason;
       if (d) { text += d; req.onToken?.(d, text); }
     }
+    if (!text && rawOf(res)) { const j = safeJson<any>(rawOf(res).trim(), null); throw new ApiError(500, j?.error?.message ?? ('Непонятный ответ сервера: ' + rawOf(res).trim().slice(0, 300)), 'other'); }
+    if (!text) throw new ApiError(500, `Модель вернула пустой ответ${fr ? ` (${fr})` : ''}.`, 'other');
     return { text, promptTokens: pt, completionTokens: ct, cachedTokens: cached, headers: h, finishReason: fr };
   },
   async listModels(cfg, key, f) {

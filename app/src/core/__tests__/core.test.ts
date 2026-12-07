@@ -307,3 +307,14 @@ test('thinking blocks', async () => {
   assert.ok(!looksLike('Hello there friend', 'ru'));
   assert.ok(looksLike('Hello there friend', 'en'));
 });
+
+test('stream: plain JSON body / empty answer become errors or text', async () => {
+  const { runChat, DEFAULT_PARAMS } = await import('../providers');
+  const cfg: any = { id: 'p', name: 'x', kind: 'custom', format: 'openai', baseUrl: 'https://x/v1', model: 'm', models: [], maxContext: 8000, stream: true, params: DEFAULT_PARAMS, extraBody: '', extraHeaders: '' };
+  const mk = (body: string) => async () => ({ ok: true, status: 200, headers: new Headers(), text: async () => body, body: null });
+  const req: any = { messages: [{ role: 'user', content: 'hi' }], params: { ...DEFAULT_PARAMS, maxTokens: 10 }, model: 'm', stream: true, kind: 'chat', sessionId: 's' };
+  assert.equal((await runChat(cfg, 'k', req, mk('{"choices":[{"message":{"content":"Hey"}}]}') as any)).text, 'Hey');
+  await assert.rejects(runChat(cfg, 'k', req, mk('{"error":{"message":"No credits"}}') as any), /No credits/);
+  await assert.rejects(runChat(cfg, 'k', req, mk('data: [DONE]\n\n') as any), /пустой ответ/);
+  assert.equal((await runChat(cfg, 'k', req, mk('data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}\n\ndata: {"choices":[{"delta":{"content":"Yo"}}]}\n\ndata: [DONE]\n\n') as any)).text, '<think>hmm</think>\n\nYo');
+});

@@ -72,7 +72,8 @@ export default function ChatScreen() {
 
   const run = async (p: Promise<string | null>) => {
     setBusy(true);
-    const err = await p;
+    let err: string | null;
+    try { err = await p; } catch (e: any) { err = String(e?.message ?? e); }
     setBusy(false);
     tick();
     if (err) Alert.alert('Ошибка генерации', err);
