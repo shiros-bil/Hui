@@ -211,39 +211,7 @@ pub static PREMISES: &[Premise] = &[
     Premise { id: "global", name: "Глобальная корпорация", area_m2: 1_500_000.0, max_staff: 100000, max_servers: 300000, rent_month: 50_000_000.0, buy: 15_000_000_000.0, power_kw: 2_500_000.0, pue: 1.15 },
 ];
 
-#[derive(Serialize)]
-pub struct Research { pub id: &'static str, pub name: &'static str, pub cat: &'static str, pub year: i32,
-    pub cost: f64, pub days: u32, pub staff: u32, pub req: &'static [&'static str], pub effect: &'static str }
-
-pub static RESEARCH: &[Research] = &[
-    Research { id: "ml", name: "Машинное обучение", cat: "Машинное обучение", year: 1990, cost: 2000.0, days: 30, staff: 1, req: &[], effect: "MLP, базовое обучение" },
-    Research { id: "nn", name: "Neural Networks (backprop)", cat: "Neural Networks", year: 1986, cost: 5000.0, days: 45, staff: 1, req: &["ml"], effect: "Embedding-модели, +5% эффективности" },
-    Research { id: "cnn", name: "Свёрточные сети", cat: "Computer Vision", year: 1989, cost: 15000.0, days: 60, staff: 2, req: &["nn"], effect: "CNN, компьютерное зрение" },
-    Research { id: "dataeng", name: "Data Engineering", cat: "Data Engineering", year: 1995, cost: 20000.0, days: 45, staff: 2, req: &["ml"], effect: "+10% эффективного качества данных" },
-    Research { id: "lstm", name: "LSTM", cat: "Neural Networks", year: 1997, cost: 25000.0, days: 60, staff: 2, req: &["nn"], effect: "LSTM/RNN" },
-    Research { id: "gpgpu", name: "GPU-вычисления (CUDA)", cat: "GPU Optimization", year: 2007, cost: 50000.0, days: 60, staff: 2, req: &["nn"], effect: "MFU +5%" },
-    Research { id: "dl", name: "Deep Learning", cat: "Deep Learning", year: 2009, cost: 120000.0, days: 90, staff: 3, req: &["gpgpu", "cnn"], effect: "Научные модели, +10% эффективности" },
-    Research { id: "dist", name: "Distributed Training", cat: "Distributed Training", year: 2012, cost: 300000.0, days: 120, staff: 4, req: &["dl"], effect: "Шардинг (ZeRO/FSDP), >8 устройств без штрафа" },
-    Research { id: "speech", name: "Speech Models", cat: "Speech Models", year: 2012, cost: 250000.0, days: 100, staff: 3, req: &["dl"], effect: "ASR модели" },
-    Research { id: "rl", name: "Reinforcement Learning", cat: "Reinforcement Learning", year: 2013, cost: 300000.0, days: 120, staff: 3, req: &["dl"], effect: "RL-дообучение" },
-    Research { id: "gan", name: "GAN", cat: "Image Generation", year: 2014, cost: 200000.0, days: 90, staff: 3, req: &["dl"], effect: "Генерация изображений" },
-    Research { id: "transformer", name: "Transformer Architecture", cat: "Transformer Architecture", year: 2017, cost: 800000.0, days: 120, staff: 5, req: &["dl", "lstm"], effect: "Transformer, модели кода" },
-    Research { id: "mixedprec", name: "Смешанная точность", cat: "GPU Optimization", year: 2017, cost: 400000.0, days: 60, staff: 3, req: &["gpgpu"], effect: "FP16/BF16 обучение" },
-    Research { id: "moe", name: "Mixture of Experts", cat: "Mixture of Experts", year: 2017, cost: 1_500_000.0, days: 150, staff: 6, req: &["transformer", "dist"], effect: "MoE" },
-    Research { id: "quant", name: "Quantization", cat: "Quantization", year: 2019, cost: 900000.0, days: 90, staff: 4, req: &["mixedprec"], effect: "INT8/INT4 инференс −50% стоимости" },
-    Research { id: "rlhf", name: "RLHF / Preference Optimization", cat: "Reinforcement Learning", year: 2020, cost: 2_500_000.0, days: 150, staff: 8, req: &["rl", "transformer"], effect: "RLHF/DPO, Alignment" },
-    Research { id: "diffusion", name: "Диффузионные модели", cat: "Image Generation", year: 2020, cost: 2_000_000.0, days: 150, staff: 6, req: &["gan", "transformer"], effect: "Diffusion, генерация аудио" },
-    Research { id: "multimodal", name: "Multimodal AI", cat: "Multimodal AI", year: 2021, cost: 5_000_000.0, days: 180, staff: 10, req: &["transformer", "diffusion"], effect: "Мультимодальность, DiT" },
-    Research { id: "fp8", name: "FP8 обучение", cat: "GPU Optimization", year: 2022, cost: 3_000_000.0, days: 120, staff: 6, req: &["mixedprec"], effect: "FP8 обучение" },
-    Research { id: "inference", name: "Inference Optimization", cat: "Inference Optimization", year: 2022, cost: 4_000_000.0, days: 120, staff: 8, req: &["quant"], effect: "tokens/s ×2" },
-    Research { id: "synth", name: "Synthetic Data", cat: "Synthetic Data", year: 2022, cost: 6_000_000.0, days: 150, staff: 10, req: &["rlhf"], effect: "Синтетика без деградации" },
-    Research { id: "video", name: "Video Generation", cat: "Video Generation", year: 2023, cost: 25_000_000.0, days: 240, staff: 20, req: &["diffusion", "multimodal"], effect: "Генерация видео" },
-    Research { id: "ssm", name: "New Memory Architectures (SSM)", cat: "New Memory Architectures", year: 2023, cost: 8_000_000.0, days: 180, staff: 10, req: &["transformer"], effect: "Mamba/SSM" },
-    Research { id: "agents", name: "AI Agents", cat: "AI Agents", year: 2023, cost: 15_000_000.0, days: 200, staff: 15, req: &["rlhf"], effect: "+SWE-bench" },
-    Research { id: "reasoning", name: "Reasoning (RL на рассуждениях)", cat: "Reinforcement Learning", year: 2024, cost: 40_000_000.0, days: 240, staff: 30, req: &["agents", "synth"], effect: "+GPQA/MATH" },
-    Research { id: "robotics", name: "Robotics AI", cat: "Robotics AI", year: 2024, cost: 60_000_000.0, days: 300, staff: 40, req: &["multimodal", "rl"], effect: "Модели для роботов" },
-];
-pub fn research(id: &str) -> Option<&'static Research> { RESEARCH.iter().find(|r| r.id == id) }
+pub use crate::techs::{Research, RESEARCH, research};
 
 #[derive(Serialize)]
 pub struct Arch { pub id: &'static str, pub name: &'static str, pub req: &'static str, pub types: &'static [&'static str], pub eff: f64 }
@@ -255,7 +223,7 @@ pub static ARCHS: &[Arch] = &[
     Arch { id: "transformer", name: "Transformer (decoder)", req: "transformer", types: &["llm", "code", "embed", "speech", "vision", "science", "multimodal"], eff: 1.0 },
     Arch { id: "moe", name: "Transformer MoE", req: "moe", types: &["llm", "code", "multimodal"], eff: 1.08 },
     Arch { id: "diffusion", name: "Diffusion U-Net", req: "diffusion", types: &["image", "video", "audio"], eff: 0.9 },
-    Arch { id: "dit", name: "Diffusion Transformer (DiT)", req: "multimodal", types: &["image", "video", "audio"], eff: 1.05 },
+    Arch { id: "dit", name: "Diffusion Transformer (DiT)", req: "ml_dit", types: &["image", "video", "audio"], eff: 1.05 },
     Arch { id: "ssm", name: "State Space (Mamba)", req: "ssm", types: &["llm", "code", "audio"], eff: 0.97 },
 ];
 pub fn arch(id: &str) -> Option<&'static Arch> { ARCHS.iter().find(|a| a.id == id) }
@@ -266,11 +234,11 @@ pub static MODEL_TYPES: &[ModelType] = &[
     ModelType { id: "llm", name: "LLM (языковая)", req: "ml" },
     ModelType { id: "image", name: "Генерация изображений", req: "gan" },
     ModelType { id: "video", name: "Генерация видео", req: "video" },
-    ModelType { id: "audio", name: "Генерация аудио", req: "diffusion" },
-    ModelType { id: "speech", name: "Распознавание речи", req: "speech" },
+    ModelType { id: "audio", name: "Генерация аудио", req: "sp_tts" },
+    ModelType { id: "speech", name: "Распознавание речи", req: "ml_hmm" },
     ModelType { id: "vision", name: "Компьютерное зрение", req: "cnn" },
     ModelType { id: "multimodal", name: "Мультимодальная", req: "multimodal" },
-    ModelType { id: "code", name: "Программирование", req: "transformer" },
+    ModelType { id: "code", name: "Программирование", req: "llm_code" },
     ModelType { id: "embed", name: "Embedding", req: "nn" },
     ModelType { id: "science", name: "Научная", req: "dl" },
 ];
@@ -403,3 +371,52 @@ pub static COMPANIES: &[Company] = &[
     Company { id: "databricks", name: "Databricks", country: "США", founded: 2013, founders: "Ali Ghodsi, Matei Zaharia, Ion Stoica и др.", focus: "Платформа данных и ИИ", products: "Databricks Lakehouse, Mosaic AI", models: "DBRX, Dolly", hq: "Сан-Франциско", site: "https://www.databricks.com/", ai_lab: true, listed: None, strength: 0.6, size: 0.5 },
     Company { id: "scale", name: "Scale AI", country: "США", founded: 2016, founders: "Alexandr Wang, Lucy Guo", focus: "Разметка и данные для ИИ", products: "Scale Data Engine", models: "Нет публичных данных", hq: "Сан-Франциско", site: "https://scale.com/", ai_lab: false, listed: None, strength: 0.2, size: 0.4 },
 ];
+
+/// Approximate real valuations (USD): year-end market capitalisation for listed companies, post-money of the
+/// latest known funding round for private ones. Values are rounded public figures; between points they are
+/// log-interpolated. Returns None before the first known figure.
+pub fn real_valuation(id: &str, y: f64) -> Option<(f64, &'static str)> {
+    const CAP: &str = "Рыночная капитализация (≈, по публичным данным)";
+    const ROUND: &str = "Оценка последнего раунда (≈, по публичным данным)";
+    let (t, note): (&[(f64, f64)], &str) = match id {
+        "openai" => (&[(2019.2, 1.0e9), (2021.3, 14e9), (2023.05, 29e9), (2024.8, 157e9), (2025.25, 300e9), (2025.8, 500e9)], ROUND),
+        "anthropic" => (&[(2021.4, 0.55e9), (2022.3, 4e9), (2023.9, 18e9), (2025.2, 61.5e9), (2025.7, 183e9)], ROUND),
+        "xai" => (&[(2024.4, 24e9), (2024.95, 50e9), (2025.2, 80e9)], ROUND),
+        "mistral" => (&[(2023.45, 0.26e9), (2023.95, 2e9), (2024.45, 6e9), (2025.7, 13.7e9)], ROUND),
+        "cohere" => (&[(2022.1, 2.2e9), (2024.55, 5.5e9), (2025.65, 6.8e9)], ROUND),
+        "stability" => (&[(2022.8, 1.0e9)], ROUND),
+        "databricks" => (&[(2019.8, 6.2e9), (2021.65, 38e9), (2023.7, 43e9), (2024.95, 62e9), (2025.7, 100e9)], ROUND),
+        "scale" => (&[(2019.6, 1.0e9), (2021.3, 7.3e9), (2024.4, 13.8e9), (2025.45, 29e9)], ROUND),
+        "hf" => (&[(2021.2, 0.5e9), (2022.35, 2e9), (2023.65, 4.5e9)], ROUND),
+        "coreweave" => (&[(2023.95, 7e9), (2024.4, 19e9), (2025.25, 23e9), (2025.5, 70e9)], ROUND),
+        "deepmind" if y < 2014.1 => (&[(2014.07, 0.5e9)], "Куплена Google в 2014 (≈ $500 млн)"),
+        "google" | "deepmind" => (&[(2004.6, 23e9), (2004.99, 52e9), (2007.99, 220e9), (2008.99, 97e9), (2010.99, 190e9), (2014.99, 360e9), (2017.99, 730e9),
+            (2019.99, 920e9), (2020.99, 1.18e12), (2021.99, 1.92e12), (2022.99, 1.14e12), (2023.99, 1.76e12), (2024.99, 2.33e12), (2025.9, 3.8e12)],
+            if id == "deepmind" { "Подразделение Alphabet: капитализация материнской компании" } else { CAP }),
+        "meta" => (&[(2012.4, 104e9), (2012.99, 58e9), (2013.99, 139e9), (2016.99, 330e9), (2018.99, 375e9), (2020.99, 780e9), (2021.99, 935e9),
+            (2022.99, 320e9), (2023.99, 910e9), (2024.99, 1.48e12), (2025.9, 1.7e12)], "Подразделение Meta Platforms: капитализация материнской компании"),
+        "nvidia" => (&[(1999.1, 0.6e9), (2001.99, 9e9), (2002.99, 2e9), (2007.99, 19e9), (2008.99, 4.4e9), (2015.99, 18e9), (2016.99, 57e9), (2018.99, 81e9),
+            (2020.99, 323e9), (2021.99, 735e9), (2022.99, 360e9), (2023.99, 1.22e12), (2024.99, 3.29e12), (2025.8, 4.5e12)], CAP),
+        "amd" => (&[(1990.0, 1.0e9), (1995.99, 2.5e9), (2000.99, 3.5e9), (2006.99, 11e9), (2008.99, 1.3e9), (2015.99, 2.3e9), (2019.99, 51e9),
+            (2020.99, 110e9), (2021.99, 230e9), (2022.99, 104e9), (2023.99, 238e9), (2024.99, 196e9), (2025.9, 350e9)], CAP),
+        "intel" => (&[(1990.0, 8e9), (1995.99, 47e9), (1999.99, 275e9), (2000.99, 202e9), (2002.99, 104e9), (2010.99, 117e9), (2017.99, 216e9),
+            (2020.99, 204e9), (2021.99, 210e9), (2022.99, 109e9), (2023.99, 212e9), (2024.99, 86e9), (2025.9, 170e9)], CAP),
+        "microsoft" => (&[(1990.0, 6.5e9), (1995.99, 46e9), (1999.99, 600e9), (2002.99, 275e9), (2008.99, 172e9), (2012.99, 225e9), (2016.99, 480e9),
+            (2018.99, 780e9), (2019.99, 1.2e12), (2020.99, 1.68e12), (2021.99, 2.52e12), (2022.99, 1.79e12), (2023.99, 2.79e12), (2024.99, 3.13e12), (2025.9, 3.6e12)], CAP),
+        "aws" => (&[(1997.4, 0.44e9), (1999.99, 30e9), (2001.99, 4e9), (2006.6, 19e9), (2007.99, 39e9), (2010.99, 80e9), (2015.99, 318e9), (2018.99, 735e9), (2020.99, 1.63e12), (2021.99, 1.69e12),
+            (2022.99, 0.86e12), (2023.99, 1.57e12), (2024.99, 2.31e12), (2025.9, 2.4e12)], "Подразделение Amazon: капитализация материнской компании"),
+        "alibaba" => (&[(2014.7, 231e9), (2014.99, 255e9), (2017.99, 440e9), (2020.99, 630e9), (2021.99, 320e9), (2022.99, 230e9), (2023.99, 195e9),
+            (2024.99, 205e9), (2025.9, 350e9)], CAP),
+        "baidu" => (&[(2005.6, 4e9), (2010.99, 34e9), (2017.99, 81e9), (2020.99, 74e9), (2022.99, 40e9), (2024.99, 30e9), (2025.9, 40e9)], CAP),
+        "tencent" => (&[(2004.5, 1.5e9), (2008.99, 12e9), (2010.99, 40e9), (2017.99, 490e9), (2020.99, 700e9), (2021.99, 560e9), (2022.99, 410e9),
+            (2023.99, 360e9), (2024.99, 490e9), (2025.9, 700e9)], CAP),
+        _ => return None,
+    };
+    if y < t[0].0 { return None; }
+    if y >= t[t.len() - 1].0 { return Some((t[t.len() - 1].1, note)); }
+    for w in t.windows(2) {
+        let ((x0, v0), (x1, v1)) = (w[0], w[1]);
+        if y >= x0 && y < x1 { let f = (y - x0) / (x1 - x0); return Some(((v0.ln() + (v1.ln() - v0.ln()) * f).exp(), note)); }
+    }
+    None
+}

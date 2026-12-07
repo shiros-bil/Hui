@@ -147,7 +147,7 @@ fun FinanceSection(gc: GameController) {
     val months = st.optJSONArray("months")?.objs() ?: emptyList()
     val cur = st.optJSONObject("month")
     val allM = months + listOfNotNull(cur)
-    fun revOf(p: JSONObject) = p.getJSONObject("rev").let { r -> listOf("api", "subs", "enterprise", "licensing", "contracts", "other").sumOf { r.d(it) } }
+    fun revOf(p: JSONObject) = p.getJSONObject("rev").let { r -> listOf("api", "subs", "enterprise", "licensing", "contracts", "other", "job").sumOf { r.d(it) } }
     fun costOf(p: JSONObject) = p.getJSONObject("cost").let { c -> c.keys().asSequence().sumOf { c.d(it) } }
     data class Row4(val label: String, val rev: JSONObject, val cost: JSONObject)
     fun merge(list: List<JSONObject>, label: String): Row4 {
@@ -187,12 +187,23 @@ fun FinanceSection(gc: GameController) {
     if (period != 0) rows.lastOrNull()?.let { r ->
         Row {
             Panel("Структура выручки: ${r.label}", Modifier.weight(1f)) {
-                listOf("api" to "API", "subs" to "Подписки", "enterprise" to "Корпоративные", "licensing" to "Лицензирование", "contracts" to "Контракты", "other" to "Прочее", "investment" to "Инвестиции").forEach { (k, n) -> KV(n, gc.money(r.rev.d(k))) }
+                listOf("api" to "API", "subs" to "Подписки", "enterprise" to "Корпоративные", "licensing" to "Лицензирование", "contracts" to "Контракты", "job" to "Зарплата основателя", "other" to "Прочее", "investment" to "Инвестиции").forEach { (k, n) -> KV(n, gc.money(r.rev.d(k))) }
             }
             Panel("Структура расходов: ${r.label}", Modifier.weight(1f)) {
                 listOf("salaries" to "Зарплаты", "rent" to "Аренда", "power" to "Электричество", "cloud" to "Облако", "inference" to "Инференс", "research" to "Исследования",
                     "data" to "Данные", "interest" to "Проценты", "tax" to "Налоги", "capex" to "Закупки оборудования", "maintenance" to "Обслуживание", "other" to "Прочее").forEach { (k, n) -> KV(n, gc.money(r.cost.d(k))) }
             }
+        }
+    }
+    gc.catalog.optJSONObject("valuation_parts")?.let { v ->
+        Panel("Стоимость компании: ${gc.money(gc.summary.d("valuation"))}") {
+            Dim("Считается как у реальных инвесторов: максимум из чистых активов, мультипликатора к выручке и оценки последнего раунда (без раунда она снижается со временем). Для публичной компании — капитализация.")
+            KV("Чистые активы (деньги + оборудование + недвижимость − долг)", gc.money(v.d("book")))
+            KV("Годовая выручка бизнеса (без вашей зарплаты)", gc.money(v.d("revenue")))
+            KV("Мультипликатор выручки для ИИ-компаний в этом году", "×%.1f".format(v.d("multiple")))
+            KV("Годовая прибыль", gc.money(v.d("profit")))
+            KV("Оценка последнего раунда", if (v.d("last_round") > 0) gc.money(v.d("last_round")) else "—")
+            KV("Потрачено на исследования", gc.money(v.d("rnd")))
         }
     }
     Panel("Кредиты") {
@@ -284,9 +295,13 @@ fun ExchangeSection(gc: GameController) {
 @Composable
 fun CompetitorsSection(gc: GameController) {
     Panel("Компании отрасли") {
-        Dim("Профили — реальные публичные факты (страна, год, основатели, продукты, модели). Оценки, GPU и релизы — симуляция игры. Фото и логотипы не включены в офлайн-базу v0.1; ссылка на официальный сайт указана. Данные собраны: ${gc.catalog.optString("accessed")}.")
+        Dim("Показаны только компании, уже основанные к текущей дате игры — остальные появятся в свой исторический год. Профили и оценки — по публичным данным (приблизительно); GPU, качество моделей и релизы — симуляция. Данные собраны: ${gc.catalog.optString("accessed")}.")
     }
-    gc.catalog.optJSONArray("companies")?.objs()?.sortedByDescending { it.getJSONObject("state").d("valuation") }?.forEach { e ->
+    val all = gc.catalog.optJSONArray("companies")?.objs() ?: emptyList()
+    val upcoming = all.count { !it.getJSONObject("state").optBoolean("active") && !it.getJSONObject("state").optBoolean("acquired_by_player") }
+    if (upcoming > 0) Dim("Ещё не основано: $upcoming компаний.")
+    all.filter { it.getJSONObject("state").optBoolean("active") || it.getJSONObject("state").optBoolean("acquired_by_player") }
+        .sortedByDescending { it.dn("real_val") ?: 0.0 }.forEach { e ->
         val i = e.getJSONObject("info")
         val s = e.getJSONObject("state")
         val active = s.optBoolean("active")
@@ -301,8 +316,9 @@ fun CompetitorsSection(gc: GameController) {
                     Dim("${i.optString("country")} · основана ${i.optInt("founded")} · ${i.optString("hq")} · ${i.optString("site")}")
                 }
                 if (active) Column(horizontalAlignment = Alignment.End) {
-                    Text(gc.money(s.d("valuation")), color = Pal.violet, fontSize = 15.sp)
-                    Dim("оценка (симуляция)")
+                    val rv = e.dn("real_val")
+                    Text(if (rv != null) gc.money(rv) else "—", color = Pal.violet, fontSize = 15.sp)
+                    Text(e.optString("val_note"), fontSize = 11.sp, color = Pal.dim, modifier = Modifier.widthIn(max = 220.dp))
                 }
             }
             Picture("co_${i.optString("id")}", Modifier.fillMaxWidth().height(170.dp).padding(vertical = 6.dp))
@@ -312,7 +328,6 @@ fun CompetitorsSection(gc: GameController) {
             KV("Известные модели", i.optString("models"))
             val listed = i.optJSONArray("listed")
             KV("Биржа", if (listed != null) "${listed.getString(0)} с ${listed.getInt(1)}" else if (s.optBoolean("listed")) "${s.optString("exchange")} (симуляция)" else "Частная")
-            KV("Финансовые показатели", "Нет публичных данных в офлайн-базе")
             if (active) {
                 KV("Ускорителей (симуляция)", num(s.d("gpus"), 0))
                 KV("Сотрудников (симуляция)", num(s.d("staff"), 0))
@@ -344,11 +359,12 @@ fun ContactsSection(gc: GameController) {
     Panel("Правительства") { Btn("Участвовать в госзакупке") { gc.cmd("deal", "target" to "gov", "kind" to "government") } }
     Panel("ИИ-компании: лицензирование и поглощение") {
         c.optJSONArray("companies")?.objs()?.filter { it.getJSONObject("state").optBoolean("active") }?.forEach { e ->
+            val price = (e.dn("real_val") ?: e.getJSONObject("state").d("valuation")) * 1.3
             val i = e.getJSONObject("info")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(i.optString("name"), Modifier.weight(1f), color = Pal.text, fontSize = 14.sp)
                 Btn("Лицензировать технологию") { gc.cmd("deal", "target" to i.optString("id"), "kind" to "license") }
-                Btn("Купить (${gc.money(e.getJSONObject("state").d("valuation") * 1.3)})", color = Pal.violet) { gc.cmd("deal", "target" to i.optString("id"), "kind" to "acquire") }
+                Btn("Купить (${gc.money(price)})", color = Pal.violet) { gc.cmd("deal", "target" to i.optString("id"), "kind" to "acquire") }
             }
         }
     }

@@ -68,24 +68,33 @@ val GROUPS: List<Pair<String, List<F>>> = listOf(
     ),
 )
 
-fun presetCfg(gc: GameController, size: Int): JSONObject {
+val ARCH_PREF = listOf("transformer", "dit", "ssm", "diffusion", "cnn", "lstm", "gan", "mlp")
+
+fun bestArch(gc: GameController, type: String): String {
+    val t = gc.catalog.optJSONArray("types")?.objs()?.firstOrNull { it.getJSONObject("t").optString("id") == type }
+    val ok = t?.optJSONArray("archs")?.objs()?.filter { it.optBoolean("ok") }?.map { it.optString("id") } ?: emptyList()
+    return ARCH_PREF.firstOrNull { it in ok } ?: ok.firstOrNull() ?: "mlp"
+}
+
+fun presetCfg(gc: GameController, size: Int, type: String = "llm"): JSONObject {
     val done = gc.state.optJSONArray("research_done")?.strs()?.toSet() ?: emptySet()
-    val year = gc.summary.optInt("year")
-    val arch = when { "transformer" in done -> "transformer"; "lstm" in done -> "lstm"; else -> "mlp" }
+    val arch = bestArch(gc, type)
     val (l, h, hd) = when (size) { 0 -> Triple(4, 256, 4); 1 -> Triple(12, 768, 12); 2 -> Triple(32, 4096, 32); else -> Triple(80, 8192, 64) }
     val tokens = when (size) { 0 -> 0.05; 1 -> 10.0; 2 -> 1000.0; else -> 15000.0 }
     val prec = when { "fp8" in done && size >= 2 -> "bf16"; "mixedprec" in done -> "bf16"; else -> "fp32" }
     val freeDev = gc.catalog.optJSONArray("devices")?.objs()?.filter { it.optInt("free") > 0 }?.maxByOrNull { it.getJSONObject("d").d("fp32") + it.getJSONObject("d").d("bf16") }
     return JSONObject()
-        .put("name", "Model-${(gc.state.optJSONArray("models")?.length() ?: 0) + 1}").put("mtype", "llm").put("arch", arch)
+        .put("name", "Model-${(gc.state.optJSONArray("models")?.length() ?: 0) + 1}").put("mtype", type).put("arch", arch)
         .put("layers", l).put("hidden", h).put("heads", hd).put("kv_heads", hd).put("ffn_mult", 4.0).put("context", if (arch == "transformer") 2048 else 128)
-        .put("vocab", if (arch == "transformer") 50000 else 10000).put("tokenizer", if (arch == "transformer") "bpe" else "word")
+        .put("vocab", if (arch == "transformer") 50000 else 10000).put("tokenizer", when { "llm_sp" in done -> "sentencepiece"; "llm_bpe" in done -> "bpe"; else -> "word" })
         .put("moe", false).put("experts", 8).put("active_experts", 2)
         .put("train_tokens_b", tokens).put("datasets", JSONArray(gc.state.optJSONArray("datasets")?.strs()?.filter { it in setOf("wiki", "pile", "fineweb", "cc", "hf", "redpajama", "github") } ?: emptyList<String>()))
-        .put("use_custom", true).put("images_m", 0.0).put("video_hours", 0.0).put("audio_hours", 0.0).put("languages", "EN")
-        .put("data_types", JSONArray(listOf("text"))).put("synthetic_share", 0.0).put("data_filtering", 0.5).put("dedup", true)
+        .put("use_custom", true).put("images_m", if (type in setOf("image", "vision", "multimodal")) listOf(0.06, 1.0, 100.0, 2000.0)[size] else 0.0)
+        .put("video_hours", if (type == "video") listOf(10.0, 1000.0, 100000.0, 1000000.0)[size] else 0.0)
+        .put("audio_hours", if (type in setOf("speech", "audio")) listOf(100.0, 5000.0, 100000.0, 1000000.0)[size] else 0.0).put("languages", "EN")
+        .put("data_types", JSONArray(when (type) { "image", "vision" -> listOf("image"); "video" -> listOf("video"); "speech", "audio" -> listOf("audio"); "code" -> listOf("code", "text"); "multimodal" -> listOf("text", "image"); else -> listOf("text") })).put("synthetic_share", 0.0).put("data_filtering", 0.5).put("dedup", true)
         .put("epochs", 1.0).put("batch_tokens_m", if (size >= 2) 4.0 else 0.25).put("lr", if (size >= 2) 0.0003 else 0.001).put("warmup_pct", 1.0)
-        .put("schedule", "cosine").put("optimizer", if (year >= 2015) "adamw" else "sgd").put("weight_decay", 0.1).put("dropout", 0.0).put("grad_clip", 1.0)
+        .put("schedule", "cosine").put("optimizer", when { "ml_adamw" in done -> "adamw"; "ml_adam" in done -> "adam"; else -> "sgd" }).put("weight_decay", 0.1).put("dropout", 0.0).put("grad_clip", 1.0)
         .put("precision", prec).put("quant", "none").put("grad_accum", 4).put("grad_ckpt", size >= 2)
         .put("finetune", "none").put("rl", "none").put("pref_opt", "none").put("alignment", 0.3)
         .put("max_context", if (arch == "transformer") 2048 else 128).put("temperature", 0.7).put("top_p", 0.95).put("target_tps", 20.0)
@@ -96,55 +105,108 @@ fun presetCfg(gc: GameController, size: Int): JSONObject {
 }
 
 @Composable
+fun ModelTypePicker(gc: GameController, onPick: (String) -> Unit) {
+    val types = gc.catalog.optJSONArray("types")?.objs() ?: emptyList()
+    Panel("Что создаём?") { Dim("Выберите тип модели. Для каждого типа нужны свои исследования; закрытые типы показывают, что изучить.") }
+    FlowRow {
+        types.forEach { e ->
+            val t = e.getJSONObject("t")
+            val ok = e.optBoolean("unlocked")
+            TileCard(Modifier.width(260.dp).let { if (ok) it.clickableNoRipple { onPick(t.optString("id")) } else it }, if (ok) Pal.accent.copy(alpha = 0.6f) else null) {
+                Text((if (ok) "" else "🔒 ") + t.optString("name"), fontSize = 16.sp, color = if (ok) Pal.text else Pal.dim, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                val archs = e.optJSONArray("archs")?.objs() ?: emptyList()
+                Dim("Архитектуры: " + archs.joinToString { (if (it.optBoolean("ok")) "" else "🔒") + it.optString("name") })
+                if (!ok) Text("Требует: ${e.optString("req_name")}", fontSize = 13.sp, color = Pal.warn)
+                else Text("Создать →", fontSize = 14.sp, color = Pal.accent)
+            }
+        }
+    }
+    MyModels(gc) { }
+}
+
+@Composable
+fun MyModels(gc: GameController, onCopy: (JSONObject) -> Unit) {
+    val models = gc.state.optJSONArray("models")?.objs()?.reversed() ?: emptyList()
+    if (models.isEmpty()) return
+    Panel("Мои модели") {
+        models.forEach { m ->
+            val c = m.getJSONObject("cfg")
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("${c.optString("name")} · ${typeName(gc, c.optString("mtype"))} · ${params(m.getJSONObject("plan").d("params_total"))}", fontSize = 14.sp, color = Pal.text)
+                    when (m.optString("status")) {
+                        "training" -> Bar(m.d("progress"), Pal.violet)
+                        "done" -> Dim("Готова · качество %.1f%% · loss %.3f".format((m.optJSONObject("eval")?.d("quality") ?: 0.0) * 100, m.optJSONObject("eval")?.d("loss") ?: 0.0))
+                        else -> Dim("Отменена")
+                    }
+                }
+                if (m.optString("status") == "training") Btn("Стоп", color = Pal.bad) { gc.cmd("cancel_model", "id" to m.optInt("id")) }
+                else Btn("Копировать", color = Pal.panel2) { onCopy(JSONObject(c.toString()).put("name", c.optString("name") + "-v2")) }
+            }
+        }
+    }
+}
+
+fun typeName(gc: GameController, id: String) = gc.catalog.optJSONArray("model_types")?.objs()?.firstOrNull { it.optString("id") == id }?.optString("name") ?: id
+
+@Composable
 fun ModelBuilderSection(gc: GameController) {
-    var cfg by remember { mutableStateOf(presetCfg(gc, 0)) }
+    var mtype by remember { mutableStateOf<String?>(null) }
+    var cfg by remember { mutableStateOf(JSONObject()) }
     var ver by remember { mutableIntStateOf(0) }
+    var advanced by remember { mutableStateOf(false) }
+    if (mtype == null) {
+        ModelTypePicker(gc) { t -> mtype = t; cfg = presetCfg(gc, 0, t); ver++ }
+        return
+    }
+    val type = mtype!!
     val plan = remember(ver, gc.summary.optLong("day") / 7) {
-        gc.let { JSONObject(Core.command(JSONObject().put("cmd", "estimate_model").put("cfg", cfg).toString())).optJSONObject("plan") ?: JSONObject() }
+        JSONObject(Core.command(JSONObject().put("cmd", "estimate_model").put("cfg", cfg).toString())).optJSONObject("plan") ?: JSONObject()
     }
     fun set(k: String, v: Any) { cfg.put(k, v); cfg = JSONObject(cfg.toString()); ver++ }
-    val types = gc.catalog.optJSONArray("model_types")?.objs() ?: emptyList()
-    val archs = gc.catalog.optJSONArray("archs")?.objs() ?: emptyList()
-    val done = gc.state.optJSONArray("research_done")?.strs()?.toSet() ?: emptySet()
+    val tEntry = gc.catalog.optJSONArray("types")?.objs()?.firstOrNull { it.getJSONObject("t").optString("id") == type }
+    val archs = tEntry?.optJSONArray("archs")?.objs() ?: emptyList()
+    val text = type in setOf("llm", "code", "embed", "multimodal", "science")
 
     Row {
         Column(Modifier.weight(1.5f)) {
-            Panel("Конструктор модели") {
+            Panel("Новая модель: ${typeName(gc, type)}") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextIn("Название", cfg.optString("name"), Modifier.width(200.dp)) { set("name", it) }
-                    Btn("Мини", color = Pal.panel2) { cfg = presetCfg(gc, 0); ver++ }
-                    Btn("Малая", color = Pal.panel2) { cfg = presetCfg(gc, 1); ver++ }
-                    Btn("Большая", color = Pal.panel2) { cfg = presetCfg(gc, 2); ver++ }
-                    Btn("Фронтир", color = Pal.panel2) { cfg = presetCfg(gc, 3); ver++ }
+                    Btn("← Сменить тип", color = Pal.panel2) { mtype = null }
+                    TextIn("Название", cfg.optString("name"), Modifier.width(220.dp)) { set("name", it) }
                 }
-                Choice("Тип модели", types.map { it.optString("id") to (it.optString("name") + if (it.optString("req") !in done) " 🔒" else "") }, cfg.optString("mtype")) { set("mtype", it) }
-                Choice("Архитектура", archs.filter { a -> a.optJSONArray("types")?.strs()?.contains(cfg.optString("mtype")) == true }
-                    .map { it.optString("id") to (it.optString("name") + if (it.optString("req") !in done) " 🔒" else "") }, cfg.optString("arch")) { set("arch", it) }
+                Choice("Размер", listOf(0 to "Мини", 1 to "Малая", 2 to "Большая", 3 to "Фронтир"), -1) { cfg = presetCfg(gc, it, type).put("name", cfg.optString("name")); ver++ }
+                Choice("Архитектура", archs.map { it.optString("id") to (if (it.optBoolean("ok")) "" else "🔒 ") + it.optString("name") }, cfg.optString("arch")) { set("arch", it) }
+                Row {
+                    when (type) {
+                        "image", "vision" -> NumField("Изображений, млн", cfg.optDouble("images_m"), Modifier.width(200.dp)) { set("images_m", it) }
+                        "video" -> NumField("Видео, часов", cfg.optDouble("video_hours"), Modifier.width(200.dp)) { set("video_hours", it) }
+                        "speech", "audio" -> NumField("Аудио, часов", cfg.optDouble("audio_hours"), Modifier.width(200.dp)) { set("audio_hours", it) }
+                        else -> NumField("Токенов обучения, млрд", cfg.optDouble("train_tokens_b"), Modifier.width(200.dp)) { set("train_tokens_b", it) }
+                    }
+                    NumField("Слоёв", cfg.optInt("layers").toDouble(), Modifier.width(110.dp)) { set("layers", it.toInt().coerceAtLeast(1)) }
+                    NumField("Hidden", cfg.optInt("hidden").toDouble(), Modifier.width(120.dp)) { set("hidden", it.toInt().coerceAtLeast(8)) }
+                }
             }
-            Panel("Датасеты") {
+            Panel("Данные и железо") {
                 val owned = gc.state.optJSONArray("datasets")?.strs() ?: emptyList()
                 val sel = cfg.optJSONArray("datasets")?.strs()?.toMutableSet() ?: mutableSetOf()
                 val dsAll = gc.catalog.optJSONArray("datasets")?.objs() ?: emptyList()
-                Choice("Подключённые (нажмите, чтобы включить/выключить)", dsAll.filter { it.getJSONObject("d").optString("id") in owned }.map { it.getJSONObject("d").optString("id") to it.getJSONObject("d").optString("name") + if (it.getJSONObject("d").optString("id") in sel) " ✓" else "" }, "") { id ->
+                Choice("Датасеты (нажмите, чтобы включить)", dsAll.filter { it.getJSONObject("d").optString("id") in owned }.map { it.getJSONObject("d").optString("id") to it.getJSONObject("d").optString("name") + if (it.getJSONObject("d").optString("id") in sel) " ✓" else "" }, "") { id ->
                     if (id in sel) sel.remove(id) else sel.add(id)
                     set("datasets", JSONArray(sel.toList()))
                 }
-                val dt = cfg.optJSONArray("data_types")?.strs()?.toMutableSet() ?: mutableSetOf()
-                Choice("Типы данных", listOf("text", "code", "math", "dialog", "image", "audio", "video").map { it to it + if (it in dt) " ✓" else "" }, "") { t ->
-                    if (t in dt) dt.remove(t) else dt.add(t); set("data_types", JSONArray(dt.toList()))
-                }
-                Dim("Собственные данные: ${"%.3f".format(gc.state.d("custom_text_b"))} млрд токенов, ${"%.2f".format(gc.state.d("custom_images_m"))} млн изображений, ${"%.0f".format(gc.state.d("custom_audio_h"))} ч аудио")
-            }
-            Panel("Оборудование для обучения") {
+                Toggle("Использовать собственные данные", cfg.optBoolean("use_custom")) { set("use_custom", it) }
                 val devs = gc.catalog.optJSONArray("devices")?.objs()?.filter { it.optInt("owned") + it.optInt("rented") > 0 } ?: emptyList()
-                if (devs.isEmpty()) Dim("Нет устройств: купите или арендуйте в разделе «Оборудование».")
+                if (devs.isEmpty()) Dim("Нет устройств: купите или арендуйте их во вкладке «Оборудование».")
                 Choice("Устройство", devs.map { it.getJSONObject("d").optString("id") to "${it.getJSONObject("d").optString("name")} (своб. ${it.optInt("free")})" }, cfg.optString("device")) { set("device", it) }
                 NumField("Количество устройств", cfg.optDouble("device_count", 1.0), Modifier.width(200.dp)) { set("device_count", it.toInt().coerceAtLeast(1)) }
             }
-            GROUPS.forEach { (g, fields) ->
+            Toggle("Расширенные настройки (40+ параметров)", advanced) { advanced = it }
+            if (advanced) GROUPS.filter { (g, _) -> g != "Генерация изображений/видео" || type in setOf("image", "video") }.forEach { (g, fields) ->
                 Panel(g) {
                     FlowRow {
-                        fields.forEach { f ->
+                        fields.filter { f -> text || f.key !in setOf("tokenizer", "vocab") }.forEach { f ->
                             when (f) {
                                 is F.Num -> NumField(f.label, cfg.optDouble(f.key, 0.0), Modifier.width(210.dp)) { set(f.key, it) }
                                 is F.Int_ -> NumField(f.label, cfg.optInt(f.key, 0).toDouble(), Modifier.width(210.dp)) { set(f.key, it.toInt().coerceAtLeast(0)) }
@@ -162,26 +224,21 @@ fun ModelBuilderSection(gc: GameController) {
             }
         }
         Column(Modifier.weight(1f)) {
-            Panel("Расчёт обучения") {
-                KV("Параметров всего", params(plan.d("params_total")))
-                KV("Активных параметров", params(plan.d("params_active")))
-                KV("Размер весов", bytesGB(plan.d("weights_gb")))
-                KV("Объём данных (token-экв.)", num(plan.d("data_tokens")))
-                KV("Уникальных нужно / доступно", "${num(plan.d("unique_tokens_needed"))} / ${num(plan.d("unique_tokens_avail"))}")
-                KV("Вычисления", "%.3e FLOP".format(plan.d("flops")))
+            Panel("Расчёт") {
+                KV("Параметров", params(plan.d("params_total")) + if (plan.d("params_active") < plan.d("params_total")) " (активных ${params(plan.d("params_active"))})" else "")
+                KV("Вычисления", "%.2e FLOP".format(plan.d("flops")))
                 KV("Память на устройство", "${bytesGB(plan.d("mem_per_device_gb"))} из ${bytesGB(plan.d("mem_device_gb"))}", if (plan.d("mem_per_device_gb") > plan.d("mem_device_gb")) Pal.bad else Pal.text)
-                KV("Пик устройства", tflopsStr(plan.d("peak_tflops")) + " (${plan.optString("precision_used").uppercase()})")
-                KV("MFU (реальная/пиковая)", "%.0f%%".format(plan.d("mfu") * 100))
-                KV("Фактическая скорость", flops(plan.d("throughput_flops")))
-                KV("Скорость обучения", "${num(plan.d("tokens_per_sec"))} tokens/s")
                 KV("Время обучения", if (plan.d("days") > 1e6) "∞" else "%.1f дней".format(plan.d("days")))
-                KV("Мощность", power(plan.d("power_kw")))
-                KV("Энергия", energy(plan.d("energy_mwh")))
-                KV("Стоимость электроэнергии", gc.money(plan.d("energy_cost")))
-                KV("Скорость генерации", "%.1f tokens/s".format(plan.d("inference_tps")))
-                KV("Задержка на токен", "%.1f ms".format(plan.d("latency_ms")))
+                KV("Электричество", gc.money(plan.d("energy_cost")))
                 KV("Прогноз loss", "%.3f".format(plan.d("est_loss")))
-                Dim("Аренда облака списывается ежедневно в разделе финансов.")
+                if (advanced) {
+                    KV("Данных нужно / есть", "${num(plan.d("unique_tokens_needed"))} / ${num(plan.d("unique_tokens_avail"))}")
+                    KV("Пик устройства", tflopsStr(plan.d("peak_tflops")) + " (${plan.optString("precision_used").uppercase()})")
+                    KV("MFU", "%.0f%%".format(plan.d("mfu") * 100))
+                    KV("Скорость", flops(plan.d("throughput_flops")) + " · ${num(plan.d("tokens_per_sec"))} tok/s")
+                    KV("Мощность / энергия", power(plan.d("power_kw")) + " / " + energy(plan.d("energy_mwh")))
+                    KV("Инференс", "%.1f tok/s · %.1f ms".format(plan.d("inference_tps"), plan.d("latency_ms")))
+                }
             }
             val errors = plan.optJSONArray("errors")?.strs() ?: emptyList()
             val warnings = plan.optJSONArray("warnings")?.strs() ?: emptyList()
@@ -190,20 +247,7 @@ fun ModelBuilderSection(gc: GameController) {
                 warnings.forEach { Text("! $it", color = Pal.warn, fontSize = 14.sp) }
             }
             Btn("Начать обучение", enabled = errors.isEmpty(), color = Pal.good) { gc.cmd(JSONObject().put("cmd", "start_model").put("cfg", cfg)); ver++ }
-            Panel("Мои модели") {
-                gc.state.optJSONArray("models")?.objs()?.reversed()?.forEach { m ->
-                    val c = m.getJSONObject("cfg")
-                    Text("${c.optString("name")} · ${c.optString("mtype")} · ${params(m.getJSONObject("plan").d("params_total"))}", fontSize = 14.sp, color = Pal.text)
-                    when (m.optString("status")) {
-                        "training" -> { Bar(m.d("progress"), Pal.violet); Btn("Остановить", color = Pal.bad) { gc.cmd("cancel_model", "id" to m.optInt("id")) } }
-                        "done" -> Dim("Готова · качество %.1f%% (симуляция) · loss %.3f".format((m.optJSONObject("eval")?.d("quality") ?: 0.0) * 100, m.optJSONObject("eval")?.d("loss") ?: 0.0))
-                        else -> Dim("Отменена")
-                    }
-                    Row {
-                        Btn("Копировать настройки", color = Pal.panel2) { cfg = JSONObject(c.toString()).put("name", c.optString("name") + "-v2"); ver++ }
-                    }
-                }
-            }
+            MyModels(gc) { c -> mtype = c.optString("mtype"); cfg = c; ver++ }
         }
     }
 }

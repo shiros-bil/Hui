@@ -3,6 +3,7 @@
 use crate::calendar::{self, civil_from_days, days_from_civil, interp, year_frac};
 use crate::data::{self, COMPANIES, DEVICES, PREMISES};
 use crate::model::{self, Eval, ModelCfg, Plan};
+use crate::techs::{self, Bonuses};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -63,10 +64,11 @@ impl Costs {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
-pub struct Revenue { pub api: f64, pub subs: f64, pub enterprise: f64, pub licensing: f64, pub contracts: f64, pub other: f64, pub investment: f64 }
+#[serde(default)]
+pub struct Revenue { pub api: f64, pub subs: f64, pub enterprise: f64, pub licensing: f64, pub contracts: f64, pub other: f64, pub investment: f64, pub job: f64 }
 impl Revenue {
-    pub fn operating(&self) -> f64 { self.api + self.subs + self.enterprise + self.licensing + self.contracts + self.other }
-    fn add(&mut self, o: &Revenue) { self.api += o.api; self.subs += o.subs; self.enterprise += o.enterprise; self.licensing += o.licensing; self.contracts += o.contracts; self.other += o.other; self.investment += o.investment; }
+    pub fn operating(&self) -> f64 { self.api + self.subs + self.enterprise + self.licensing + self.contracts + self.other + self.job }
+    fn add(&mut self, o: &Revenue) { self.api += o.api; self.subs += o.subs; self.enterprise += o.enterprise; self.licensing += o.licensing; self.contracts += o.contracts; self.other += o.other; self.investment += o.investment; self.job += o.job; }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -78,6 +80,9 @@ pub struct Employee {
     pub motivation: f64, pub head: bool, pub hired_day: i64,
 }
 impl Employee { pub fn productivity(&self) -> f64 { (self.skill / 100.0) * (0.5 + self.motivation / 200.0) * (1.0 + (self.exp / 20.0).min(0.5)) } }
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct Contract { pub id: u32, pub title: String, pub client: String, pub reward: f64, pub work: f64, pub progress: f64, pub deadline: i64, pub req: String }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ActiveResearch { pub id: String, pub progress: f64, pub days_total: f64 }
@@ -236,6 +241,15 @@ pub struct Game {
     pub currency: String,
     pub valuation: f64,
     pub game_over: bool,
+    #[serde(default)] pub job: String,
+    #[serde(default)] pub job_mode: String,
+    #[serde(default)] pub contracts: Vec<Contract>,
+    #[serde(default)] pub contract_offers: Vec<Contract>,
+    #[serde(default)] pub contracts_done: u32,
+    #[serde(default)] pub last_post_money: f64,
+    #[serde(default)] pub last_round_day: i64,
+    #[serde(default)] pub rnd_spent: f64,
+    #[serde(skip)] pub bon: Bonuses,
 }
 
 // ------------------------------------------------------------------ helpers
@@ -370,6 +384,8 @@ impl Game {
             competitors: vec![], stock: Stock::default(), reputation: 1.0, effects: vec![], news: vec![], real_events_seen: vec![],
             perks: Perks::default(), today_rev: Revenue::default(), today_cost: Costs::default(), month: Period::default(),
             months: vec![], days_hist: vec![], month_profit_for_tax: 0.0, currency: "USD".into(), valuation: 0.0, game_over: false,
+            job: String::new(), job_mode: "full".into(), contracts: vec![], contract_offers: vec![], contracts_done: 0,
+            last_post_money: 0.0, last_round_day: 0, rnd_spent: 0.0, bon: Bonuses::default(),
             cfg,
         };
         g.month.start = start;
@@ -377,7 +393,15 @@ impl Game {
         // Historical research baseline: everything public before start year is "known science" but must still be researched
         // by the player; however techniques older than 5 years are given for free (public knowledge).
         let y = g.cfg.start_year;
-        for r in data::RESEARCH { if r.year + 5 <= y || r.id == "ml" { g.research_done.push(r.id.into()); } }
+        loop {
+            let mut added = false;
+            for r in data::RESEARCH {
+                if g.researched(r.id) || r.never_free { continue; }
+                if (r.year + 5 <= y || r.id == "ml") && r.req.iter().all(|q| g.researched(q)) { g.research_done.push(r.id.into()); added = true; }
+            }
+            if !added { break; }
+        }
+        g.refresh_bonus();
         // Public open datasets existing at start are available.
         for d in data::DATASETS { if d.year <= y && d.cost == 0.0 { g.datasets.push(d.id.into()); } }
         // Starting hardware: one workstation + best affordable device of the era (only if capital allows).
@@ -421,6 +445,7 @@ impl Game {
         }
         g.update_competitors_static();
         g.refresh_candidates();
+        g.gen_contract_offers();
         g.log("company", "Компания основана", &format!("{} начинает работу в гараже. Капитал: {}", g.cfg.company, fmt_money(g.cash)), false);
         g.valuation = g.compute_valuation();
         g
@@ -438,6 +463,75 @@ impl Game {
         if self.news.len() > 400 { self.news.drain(0..100); }
     }
 
+    // ---------------- tech bonuses, day job and contracts
+    pub fn refresh_bonus(&mut self) { if self.bon.n != self.research_done.len() || self.bon.n == 0 { self.bon = Bonuses::compute(&self.research_done); } }
+    pub fn founder_factor(&self) -> f64 { if self.job.is_empty() { 1.0 } else if self.job_mode == "part" { 0.6 } else { 0.25 } }
+    pub fn job_salary(&self, id: &str, mode: &str) -> f64 {
+        let Some(j) = techs::JOBS.iter().find(|j| j.0 == id) else { return 0.0 };
+        let role = if matches!(id, "mleng" | "researcher") { "mle" } else { "x" };
+        j.2 * salary_year_factor(self.yf(), role) * (1.0 + self.bon.job) * if mode == "part" { 0.5 } else { 1.0 }
+    }
+    fn take_job(&mut self, id: &str, mode: &str) -> Result<String, String> {
+        let j = techs::JOBS.iter().find(|j| j.0 == id).ok_or("Нет такой вакансии")?;
+        if j.4 > self.year() { return Err("Такой профессии ещё нет".into()); }
+        if !j.3.is_empty() && !self.researched(j.3) { return Err(format!("Нужна квалификация: исследуйте «{}»", data::research(j.3).map(|r| r.name).unwrap_or(j.3))); }
+        self.job = id.into();
+        self.job_mode = if mode == "part" { "part".into() } else { "full".into() };
+        Ok(format!("Вы устроились: {} ({}), {} в год", j.1, if self.job_mode == "part" { "полставки" } else { "полный день" }, fmt_money(self.job_salary(id, &self.job_mode))))
+    }
+    fn gen_contract_offers(&mut self) {
+        let yr = self.year();
+        let pool: Vec<&(&str, &str, f64, f64, i32)> = techs::CONTRACTS.iter().filter(|c| c.4 <= yr && (c.1.is_empty() || self.researched(c.1))).collect();
+        self.contract_offers.clear();
+        if pool.is_empty() { return; }
+        const CLIENTS: &[&str] = &["местный банк", "сеть супермаркетов", "логистическая компания", "страховая компания", "телеком-оператор",
+            "городская больница", "завод", "университет", "интернет-магазин", "госучреждение", "почтовая служба", "авиакомпания"];
+        let y = self.yf();
+        for _ in 0..3 {
+            let t = **self.rng.pick(&pool);
+            let id = self.next_id; self.next_id += 1;
+            let client = self.rng.pick(CLIENTS).to_string();
+            let reward = (t.2 * salary_year_factor(y, "x") * self.rng.range(0.8, 1.3) * (1.0 + self.bon.contract) / 100.0).round() * 100.0;
+            let work = t.3 * self.rng.range(0.8, 1.2);
+            self.contract_offers.push(Contract { id, title: t.0.into(), client, reward, work, progress: 0.0, deadline: (work * 3.0 + 30.0) as i64, req: t.1.into() });
+        }
+    }
+    fn take_contract(&mut self, id: u32) -> Result<String, String> {
+        if self.contracts.len() >= 3 { return Err("Не больше 3 контрактов одновременно".into()); }
+        let i = self.contract_offers.iter().position(|c| c.id == id).ok_or("Предложение уже неактуально")?;
+        let mut c = self.contract_offers.remove(i);
+        c.deadline += self.day;
+        let msg = format!("Контракт принят: {} — {}", c.title, fmt_money(c.reward));
+        self.contracts.push(c);
+        Ok(msg)
+    }
+    fn tick_work(&mut self) {
+        if !self.job.is_empty() {
+            let pay = self.job_salary(&self.job.clone(), &self.job_mode.clone()) / 365.0;
+            self.today_rev.job += pay; self.cash += pay;
+        }
+        if self.contracts.is_empty() { return; }
+        let power = self.staff_power(&["ml", "research", "data", "product"]) + 0.15;
+        let n = self.contracts.len() as f64;
+        let mut done = vec![]; let mut failed = vec![];
+        for c in &mut self.contracts {
+            c.progress += (power / n).min(3.0) / c.work.max(1.0);
+            if c.progress >= 1.0 { done.push(c.clone()); } else if self.day > c.deadline { failed.push(c.clone()); }
+        }
+        self.contracts.retain(|c| c.progress < 1.0 && self.day <= c.deadline);
+        for c in done {
+            self.cash += c.reward; self.today_rev.contracts += c.reward; self.contracts_done += 1;
+            self.reputation = (self.reputation + 0.5).min(100.0);
+            self.log("finance", "Контракт выполнен", &format!("{} для клиента «{}»: +{}", c.title, c.client, fmt_money(c.reward)), false);
+        }
+        for c in failed {
+            let pen = c.reward * 0.1;
+            self.cash -= pen; self.today_cost.other += pen;
+            self.reputation = (self.reputation - 1.0).max(0.0);
+            self.log("finance", "Срыв контракта", &format!("{}: неустойка {}, репутация −1", c.title, fmt_money(pen)), false);
+        }
+    }
+
     // ---------------- capacities
     pub fn power_capacity_kw(&self) -> f64 { self.premise_ref().power_kw + self.datacenters.iter().filter(|d| d.days_left <= 0.0).map(|d| d.mw * 1000.0).sum::<f64>() }
     pub fn server_capacity(&self) -> u32 { self.premise_ref().max_servers + self.datacenters.iter().filter(|d| d.days_left <= 0.0).map(|d| d.server_slots).sum::<u32>() }
@@ -452,13 +546,14 @@ impl Game {
     }
     pub fn pue(&self) -> f64 {
         let dcs: Vec<&DataCenter> = self.datacenters.iter().filter(|d| d.days_left <= 0.0).collect();
-        if dcs.is_empty() { self.premise_ref().pue } else { dcs.iter().map(|d| d.pue).sum::<f64>() / dcs.len() as f64 }
+        let p = if dcs.is_empty() { self.premise_ref().pue } else { dcs.iter().map(|d| d.pue).sum::<f64>() / dcs.len() as f64 };
+        (p - self.bon.pue).max(1.05)
     }
     pub fn power_price(&self) -> f64 {
         let base = data::country(&self.cfg.country).power_kwh;
         let infl = interp(&[(1990.0, 0.6), (2000.0, 0.7), (2010.0, 0.85), (2020.0, 0.95), (2024.0, 1.0)], self.yf(), 1.02);
         let dc = if self.datacenters.iter().any(|d| d.days_left <= 0.0) { 0.8 } else { 1.0 };
-        base * infl * dc * self.eff("power")
+        base * infl * dc * self.eff("power") * (1.0 - self.bon.power)
     }
     pub fn used_devices(&self, id: &str) -> u32 {
         self.models.iter().filter(|m| m.status == "training" && m.cfg.device == id).map(|m| m.devices_used).sum()
@@ -471,7 +566,8 @@ impl Game {
     fn staff_power(&self, skills: &[&str]) -> f64 {
         let mut s = 0.0;
         for e in &self.staff {
-            if let Some(r) = data::role(&e.role) { if skills.contains(&r.skill) { s += e.productivity() * if e.head { 1.15 } else { 1.0 }; } }
+            let f = if e.id == 0 { self.founder_factor() } else { 1.0 };
+            if let Some(r) = data::role(&e.role) { if skills.contains(&r.skill) { s += e.productivity() * f * if e.head { 1.15 } else { 1.0 }; } }
         }
         s * self.mgmt_factor()
     }
@@ -492,7 +588,7 @@ impl Game {
     fn gen_employee(&mut self, role: &str) -> Employee {
         let id = self.next_id; self.next_id += 1;
         let name = format!("{} {}", self.rng.pick(FIRST), self.rng.pick(LAST));
-        let skill = self.rng.range(35.0, 95.0).round();
+        let skill = (self.rng.range(35.0, 95.0) + self.bon.hire).min(99.0).round();
         let exp = (self.rng.f().powi(2) * 20.0).round();
         let base = data::role(role).map(|r| r.base_salary_2024).unwrap_or(100000.0);
         let salary = (base * salary_year_factor(self.yf(), role) * (0.6 + skill / 100.0 * 0.7) * (1.0 + exp / 40.0) / 100.0).round() * 100.0;
@@ -513,18 +609,57 @@ impl Game {
         if recent.is_empty() { 0.0 } else { recent.iter().map(|d| d.1 - d.2).sum::<f64>() / recent.len() as f64 * 365.0 }
     }
     pub fn debt(&self) -> f64 { self.loans.iter().map(|l| l.principal).sum() }
+    /// Net asset value: cash + equipment + real estate − debt.
+    pub fn book_value(&self) -> f64 {
+        self.cash + self.device_book + if self.premise_owned { self.premise_ref().buy } else { 0.0 }
+            + self.datacenters.iter().map(|d| d.build_cost * 0.7).sum::<f64>() - self.debt()
+    }
+    /// Revenue multiple typical for AI/software companies of the era (EV/Revenue, approximate).
+    pub fn revenue_multiple(&self) -> f64 {
+        interp(&[(1990.0, 1.5), (1995.0, 3.0), (1999.5, 12.0), (2002.0, 2.0), (2007.0, 4.0), (2009.0, 2.0), (2013.0, 5.0), (2020.0, 10.0),
+            (2022.5, 6.0), (2023.5, 20.0), (2026.0, 25.0)], self.yf(), 1.0) * self.eff("valuation") * (1.0 + self.bon.valuation)
+    }
+    /// Company value as an investor would see it: max of net assets, a revenue/profit multiple and the
+    /// last priced round (decaying ~25%/year without progress). No made-up "tech" or reputation terms.
     pub fn compute_valuation(&self) -> f64 {
+        if self.stock.public && self.stock.price > 0.0 { return self.stock.price * self.stock.shares; }
+        self.fundamental_value()
+    }
+    pub fn fundamental_value(&self) -> f64 {
+        let book = self.book_value();
+        let rev = self.annual_revenue_ops();
+        let profit = self.annual_profit();
+        let ops = if rev > 0.0 { rev * self.revenue_multiple() + profit.max(0.0) * 8.0 } else { 0.0 };
+        let years = (self.day - self.last_round_day).max(0) as f64 / 365.0;
+        let round = self.last_post_money * 0.75f64.powf(years);
+        let assets_in_ops = self.device_book + self.datacenters.iter().map(|d| d.build_cost * 0.7).sum::<f64>();
+        (book.max(0.0) + (ops - assets_in_ops).max(0.0)).max(round).max(book).max(0.0)
+    }
+    /// Revenue from the company's business (excluding the founder's salary at a day job).
+    pub fn annual_revenue_ops(&self) -> f64 {
+        let recent: Vec<&Period> = self.months.iter().rev().take(3).collect();
+        let cur = self.month.rev.operating() - self.month.rev.job;
+        let days_cur = (self.day - self.month.start + 1).max(1) as f64;
+        let mut tot = cur; let mut days = days_cur;
+        for p in recent { tot += p.rev.operating() - p.rev.job; days += 30.4; }
+        (tot / days * 365.0).max(0.0)
+    }
+    /// What a VC would pay for the potential (team, models, IP) — used only for investment offers.
+    fn vc_potential(&self) -> f64 {
         let y = self.yf();
-        let ai_mult = interp(&[(1990.0, 3.0), (1999.0, 8.0), (2002.0, 3.0), (2012.0, 5.0), (2020.0, 10.0), (2023.0, 25.0), (2026.0, 25.0)], y, 1.0) * self.eff("valuation");
-        let rev = self.annual_revenue();
-        let best_q = self.models.iter().filter_map(|m| m.eval.as_ref()).map(|e| e.quality).fold(0.0, f64::max);
-        let tech = best_q.powi(3) * market_size("llm", y) * 0.05 + self.research_done.len() as f64 * 2000.0 * salary_year_factor(y, "x");
-        let assets = self.cash + self.device_book + if self.premise_owned { self.premise_ref().buy } else { 0.0 } + self.datacenters.iter().map(|d| d.build_cost * 0.7).sum::<f64>();
-        (assets - self.debt() + rev * ai_mult + tech + self.reputation * 1000.0 * salary_year_factor(y, "x")).max(1000.0)
+        let team = self.staff_power(&["ml", "research"]) * 1.5e6 * salary_year_factor(y, "rs") * interp(&[(1990.0, 0.3), (2012.0, 0.6), (2020.0, 1.0), (2023.0, 3.0)], y, 1.0);
+        let best = self.models.iter().filter(|m| m.status == "done").map(|m| {
+            let q = m.eval.as_ref().map(|e| e.quality).unwrap_or(0.0);
+            let fr = frontier(&m.cfg.mtype, y).max(0.01);
+            (q / fr).min(1.2).powi(4) * market_size(&m.cfg.mtype, y) * 0.03
+        }).fold(0.0, f64::max);
+        (team + best) * self.eff("valuation") * (1.0 + self.bon.valuation)
     }
 
     // ---------------- competitors
     fn update_competitors_static(&mut self) {
+        let y = self.yf();
+        for c in &mut self.competitors { if let Some((v, _)) = data::real_valuation(&c.id, y) { c.valuation = v; } }
         let y = self.yf();
         let yr = self.year();
         for c in &mut self.competitors {
@@ -557,8 +692,10 @@ impl Game {
             if !self.competitors[i].active { continue; }
             let noise = self.rng.range(-0.02, 0.02);
             let c = &mut self.competitors[i];
-            c.valuation *= 1.0 + (growth * crisis.min(1.2) / 365.0) + noise / 10.0;
-            c.valuation = c.valuation.max(1e6);
+            match data::real_valuation(&id, y) {
+                Some((v, _)) => c.valuation = v,
+                None => { c.valuation *= 1.0 + (growth * crisis.min(1.2) / 365.0) + noise / 10.0; c.valuation = c.valuation.max(1e6); }
+            }
             // Quality tracks frontier with lag, bumped on release.
             let target = if info.ai_lab { frontier("llm", y) * (0.75 + 0.25 * info.strength) } else { frontier("llm", y) * 0.4 * info.strength };
             c.quality += (target - c.quality) * 0.01;
@@ -569,7 +706,7 @@ impl Game {
                 news.push(("competitor", format!("{}: новый релиз модели", info.name),
                     format!("{} выпустила новую модель (событие симуляции). Известные реальные модели компании: {}", info.name, info.models), false));
             }
-            if y >= 2016.0 && self.rng.chance(0.002) {
+            if y >= 2016.0 && data::real_valuation(&id, y).is_none() && self.rng.chance(0.002) {
                 let raise = c.valuation * self.rng.range(0.05, 0.15);
                 c.valuation += raise;
                 news.push(("finance", format!("{} привлекла инвестиции", info.name), format!("Раунд {} (симуляция).", fmt_money(raise)), false));
@@ -598,7 +735,7 @@ impl Game {
         let free = if m.api.free_tier { 1.1 } else { 1.0 };
         let diff = [1.3, 1.0, 0.8, 0.6][self.cfg.difficulty.min(3) as usize];
         let mod_f = match m.cfg.moderation.as_str() { "strict" => 0.9, "minimal" => 1.05, "custom" => 1.0, _ => 1.0 } * if m.cfg.adult { 1.08 } else { 1.0 };
-        let a_p = q.max(0.001).powi(8) * price_ratio.powf(-1.0) * rep * product * speed * open_pen * free * diff * mod_f;
+        let a_p = q.max(0.001).powi(8) * price_ratio.powf(-1.0) * rep * product * speed * open_pen * free * diff * mod_f * self.bon.mkt_for(t);
         // competitors
         let fr = frontier(t, y);
         let mut sum_c = 0.0;
@@ -634,7 +771,8 @@ impl Game {
         let cloud_disc = if self.perks.cloud_discount_until > self.day { 0.75 } else { 1.0 };
         let usd_per_flop = ref_dev.map(|d| d.rent() * cloud_disc / 3600.0 / (d.peak_at("bf16").0.max(0.001) * 1e12 * 0.35)).unwrap_or(f64::INFINITY);
         let researched = |id: &str| self.research_done.iter().any(|r| r == id);
-        let inf_mult = if researched("inference") { 0.5 } else { 1.0 };
+        let inf_mult = if researched("inference") { 0.5 } else { 1.0 } * (1.0 - self.bon.infcost);
+        let hf_mult = 1.0 + self.bon.hf;
         let enterprise_cap = self.staff_power(&["sales", "legal"]) > 0.3;
         let backend = self.staff_power(&["product", "infra"]) > 0.2 || self.staff.len() <= 2;
 
@@ -662,7 +800,7 @@ impl Game {
                 // open weights community
                 if m.open.published {
                     let q = m.eval.as_ref().map(|e| e.quality).unwrap_or(0.0);
-                    let hub = if m.open.hf && y >= 2017.0 { 1.0 } else { 0.15 };
+                    let hub = if m.open.hf && y >= 2017.0 { 1.0 } else { 0.15 } * hf_mult;
                     let age = (self.day - m.finished).max(1) as f64;
                     let dl = 30.0 * (q * 10.0).powi(3) * hub * (self.reputation / 20.0 + 0.5) * interp(&[(1990.0, 0.01), (2010.0, 0.2), (2020.0, 1.0), (2026.0, 3.0)], y, 1.1) / (1.0 + age / 120.0);
                     m.open.downloads += dl;
@@ -734,7 +872,7 @@ impl Game {
             }
         }
         let legal = self.staff_power(&["legal"]);
-        let fines = cost_power_inf / (1.0 + legal);
+        let fines = cost_power_inf / (1.0 + legal) * (1.0 - self.bon.fine);
         self.today_cost.other += fines;
         self.cash -= fines;
         for (k, t, x) in news { self.log(&k, &t, &x, false); }
@@ -752,7 +890,7 @@ impl Game {
         let infra = self.infra_bonus();
         let ml_power = self.staff_power(&["ml", "research"]).max(0.3);
         let mut done = vec![];
-        let bonus = self.perks.bonus_loss;
+        let bonus = self.perks.bonus_loss + self.bon.loss;
         for i in 0..self.models.len() {
             let m = &mut self.models[i];
             if m.status != "training" { continue; }
@@ -784,7 +922,7 @@ impl Game {
 
     fn tick_research(&mut self) {
         let yr = self.year();
-        let power = self.staff_power(&["research", "ml"]) + 0.2;
+        let power = (self.staff_power(&["research", "ml"]) + 0.2) * (1.0 + self.bon.rspeed);
         let mut finished = vec![];
         let n_active = self.research_active.len().max(1) as f64;
         for a in &mut self.research_active {
@@ -797,9 +935,11 @@ impl Game {
         for id in finished {
             if let Some(r) = data::research(&id) {
                 self.research_done.push(id.clone());
-                self.reputation = (self.reputation + 0.5).min(100.0);
+                let extra: f64 = r.fx.split(';').filter_map(|p| p.strip_prefix("rep:")).filter_map(|v| v.parse::<f64>().ok()).sum();
+                self.reputation = (self.reputation + 0.5 + extra).min(100.0);
+                let unlocks = techs::unlock_text(&id);
                 let early = if r.year > yr { " — раньше реальной истории!" } else { "" };
-                self.log("research", &format!("Исследование завершено: {}", r.name), &format!("{}{}", r.effect, early), false);
+                self.log("research", &format!("Исследование завершено: {}", r.name), &format!("{}{}{}", r.effect, if unlocks.is_empty() { String::new() } else { format!(". Открыто: {}", unlocks.join(", ")) }, early), false);
             }
         }
     }
@@ -933,9 +1073,8 @@ impl Game {
     }
 
     fn tick_stock(&mut self) {
-        self.valuation = self.compute_valuation();
         if self.stock.public {
-            let fundamental = self.valuation / self.stock.shares.max(1.0);
+            let fundamental = self.fundamental_value() / self.stock.shares.max(1.0);
             let shock = self.rng.range(-0.025, 0.025);
             self.stock.sentiment = (self.stock.sentiment * 0.98 + shock).clamp(-0.6, 0.6);
             let target = fundamental * (1.0 + self.stock.sentiment);
@@ -945,6 +1084,7 @@ impl Game {
             if self.stock.history.len() > 4000 { self.stock.history.drain(0..1000); }
         }
         self.stock.offers.retain(|o| o.expires > self.day);
+        self.valuation = self.compute_valuation();
     }
 
     fn end_of_day(&mut self) {
@@ -978,14 +1118,15 @@ impl Game {
         self.month.start = self.day;
         self.month.label = Self::month_label(self.day);
         self.refresh_candidates();
+        self.gen_contract_offers();
         // VC offers
         let y = self.yf();
-        if !self.stock.public && self.reputation > 3.0 && self.rng.chance(0.25) {
+        if !self.stock.public && self.researched("biz_corpfin") && self.reputation > 3.0 && self.rng.chance(0.25) && self.vc_potential() > 50_000.0 {
             let yr = self.year();
             let vcs: Vec<&(&str, i32)> = VCS.iter().filter(|v| v.1 <= yr).collect();
             if !vcs.is_empty() {
                 let v = self.rng.pick(&vcs).0;
-                let pre = self.valuation * self.rng.range(0.8, 1.6) * self.eff("valuation");
+                let pre = (self.fundamental_value() + self.vc_potential()) * self.rng.range(0.8, 1.3);
                 let amount = pre * self.rng.range(0.1, 0.3);
                 self.stock.offers.push(RoundOffer { investor: v.into(), amount, pre_money: pre, expires: self.day + 30 });
                 self.log("finance", "Предложение инвестиций", &format!("{} предлагает {} при pre-money {}", v, fmt_money(amount), fmt_money(pre)), false);
@@ -1009,8 +1150,10 @@ impl Game {
         for _ in 0..days {
             if self.game_over { return; }
             self.day += 1;
+            self.refresh_bonus();
             let (_, _, d) = civil_from_days(self.day);
             if d == 1 { self.start_of_month(); }
+            self.tick_work();
             self.tick_events();
             self.tick_staff();
             self.tick_infra_costs();
@@ -1031,6 +1174,12 @@ impl Game {
         let f = |k: &str| cmd.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
         let u = |k: &str| cmd.get(k).and_then(|v| v.as_u64()).unwrap_or(0) as u32;
         let b = |k: &str| cmd.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+        let gate = |sec: &str| -> Option<String> { if self.bon.has_section(sec) { None } else { Some(format!("Сначала исследуйте вкладку «{}»", techs::section_name(sec))) } };
+        let needed = match s("cmd").as_str() {
+            "build_dc" => gate("datacenters"), "ipo" | "accept_round" => gate("exchange"), "buy_device" | "buy_server" | "rent_device" => gate("hardware"),
+            "move_premise" => gate("premises"), "deal" => gate("contacts"), "start_model" => gate("models"), "buy_dataset" | "data_job" => gate("datasets"),
+            "set_api" | "publish_weights" => gate("api"), _ => None };
+        if let Some(e) = needed { return json!({"ok": false, "msg": e}); }
         let res: Result<String, String> = match s("cmd").as_str() {
             "buy_device" => self.buy_device(&s("id"), u("qty").max(1)),
             "sell_device" => self.sell_device(&s("id"), u("qty").max(1)),
@@ -1068,6 +1217,11 @@ impl Game {
             "issue_shares" => self.issue_shares(f("count")),
             "dividend" => { if !self.stock.public { Err("Только для публичной компании".into()) } else { self.stock.dividend_per_share = f("per_share").max(0.0); Ok("Дивидендная политика обновлена".into()) } }
             "deal" => self.deal(&s("target"), &s("kind")),
+            "take_job" => self.take_job(&s("id"), &s("mode")),
+            "quit_job" => { if self.job.is_empty() { Err("Вы не работаете".into()) } else { self.job.clear(); Ok("Вы уволились и полностью посвящаете время компании".into()) } }
+            "take_contract" => self.take_contract(u("id")),
+            "drop_contract" => { let id = u("id"); let n = self.contracts.len(); self.contracts.retain(|c| c.id != id);
+                if self.contracts.len() < n { self.reputation = (self.reputation - 1.0).max(0.0); Ok("Контракт расторгнут. Репутация −1".into()) } else { Err("Не найден".into()) } }
             "currency" => { let c = s("code"); if ["USD", "EUR", "GBP", "JPY", "RUB", "CNY"].contains(&c.as_str()) { self.currency = c; Ok("Валюта изменена".into()) } else { Err("Неизвестная валюта".into()) } }
             other => Err(format!("Неизвестная команда {}", other)),
         };
@@ -1152,7 +1306,7 @@ impl Game {
         Ok(format!("Компания переехала: {}", p.name))
     }
     fn build_dc(&mut self, name: &str, mw: f64, liquid: bool) -> Result<String, String> {
-        if self.premise < 5 { return Err("Сначала откройте Исследовательский центр".into()); }
+        if self.premise < 4 { return Err("Для строительства нужен как минимум Большой офис (штат инженеров и площадка)".into()); }
         if self.yf() < 1995.0 { return Err("Недоступно до 1995".into()); }
         if liquid && self.yf() < 2015.0 { return Err("Жидкостное охлаждение стоек доступно с 2015".into()); }
         let mw = mw.clamp(1.0, 5000.0);
@@ -1193,7 +1347,7 @@ impl Game {
         let mut days = r.days as f64 * (1.0 + 0.25 * ahead);
         if self.perks.research_credits > 0 { self.perks.research_credits -= 1; cost *= 0.6; days *= 0.8; }
         self.spend(cost, false)?;
-        self.today_cost.research += cost; self.today_cost.other -= cost;
+        self.today_cost.research += cost; self.today_cost.other -= cost; self.rnd_spent += cost;
         self.research_active.push(ActiveResearch { id: id.into(), progress: 0.0, days_total: days });
         Ok(format!("Начато: {} ({}, ~{:.0} дней)", r.name, fmt_money(cost), days))
     }
@@ -1228,7 +1382,7 @@ impl Game {
     pub fn plan(&self, cfg: &ModelCfg) -> Plan {
         let r = |id: &str| self.researched(id);
         let fr = |id: &str| self.free_devices(id);
-        let ctx = model::Ctx { year: self.year(), researched: &r, free_devices: &fr, infra_bonus: self.infra_bonus(), power_price: self.power_price(),
+        let ctx = model::Ctx { year: self.year(), researched: &r, free_devices: &fr, infra_bonus: self.infra_bonus() + self.bon.mfu, power_price: self.power_price(),
             pue: self.pue(), custom_text_b: self.custom_text_b, custom_images_m: self.custom_images_m, custom_audio_h: self.custom_audio_h,
             owned_datasets: &self.datasets };
         model::plan(cfg, &ctx)
@@ -1240,7 +1394,7 @@ impl Game {
         let mut q_sum = 0.0; let mut w = 0.0; let mut legal = false;
         for id in &cfg.datasets { if let Some(d) = data::dataset(id) { let wt = d.tokens_b.max(d.items / 1e6).max(0.001); q_sum += d.quality * wt; w += wt; if !d.commercial_ok && cfg.license != "research" { legal = true; } } }
         if cfg.use_custom { q_sum += 0.7 * self.custom_text_b.max(0.0001); w += self.custom_text_b.max(0.0001); }
-        let dq = if w > 0.0 { q_sum / w } else { 0.5 };
+        let dq = (if w > 0.0 { q_sum / w } else { 0.5 } + self.bon.data).min(1.0);
         let id = self.next_id; self.next_id += 1;
         let n = cfg.device_count.max(1);
         let msg = format!("Обучение {} запущено: {:.1} дней, {:.2e} FLOP", cfg.name, plan.days, plan.flops);
@@ -1251,6 +1405,8 @@ impl Game {
     }
     fn set_api(&mut self, id: u32, cmd: &Value) -> Result<String, String> {
         let backend_ok = self.staff_power(&["product", "infra"]) > 0.2 || self.staff.len() <= 2;
+        if cmd.get("sub_enabled").and_then(|v| v.as_bool()) == Some(true) && !self.researched("prod_saas") { return Err("Подписки требуют исследования «SaaS-подписки»".into()); }
+        if cmd.get("enterprise").and_then(|v| v.as_bool()) == Some(true) && !self.researched("prod_enterprise") { return Err("Корпоративные тарифы требуют исследования «Корпоративные развёртывания»".into()); }
         let m = self.models.iter_mut().find(|m| m.id == id && m.status == "done").ok_or("Модель не найдена или не обучена")?;
         let g = |k: &str| cmd.get(k).and_then(|v| v.as_f64());
         let gb = |k: &str| cmd.get(k).and_then(|v| v.as_bool());
@@ -1271,6 +1427,7 @@ impl Game {
     }
     fn publish_weights(&mut self, id: u32, license: &str, hf: bool, card: &str, dataset: bool) -> Result<String, String> {
         let y = self.yf();
+        if hf && !self.researched("prod_hub") { return Err("Публикация в хабе требует исследования «Хаб открытых моделей»".into()); }
         let m = self.models.iter_mut().find(|m| m.id == id && m.status == "done").ok_or("Модель не найдена")?;
         if hf && y < 2017.0 { return Err("Hugging Face Hub ещё не существует (модельный хаб появился позже); публикуйте на собственном сайте".into()); }
         m.open.published = true; m.open.hf = hf; m.open.license = if license.is_empty() { "apache-2.0".into() } else { license.into() };
@@ -1309,6 +1466,7 @@ impl Game {
         self.stock.investors.push(Investor { name: "Частные инвесторы".into(), kind: "retail".into(), shares: sold * 0.3 });
         self.stock.public = true; self.stock.exchange = e.name.into(); self.stock.ipo_day = self.day;
         self.stock.price = p * (1.0 + (demand - 1.0) * 0.5);
+        self.last_post_money = self.stock.price * self.stock.shares; self.last_round_day = self.day;
         self.cash += raised; self.today_rev.investment += raised;
         self.log("market", &format!("IPO на {}", e.name), &format!("Тикер {}, привлечено {}, цена {:.2}", self.stock.ticker, fmt_money(raised), self.stock.price), false);
         Ok(format!("IPO завершено: привлечено {}{}", fmt_money(raised), if demand < 1.0 { " (спрос ниже предложения — цена завышена)" } else { "" }))
@@ -1321,6 +1479,7 @@ impl Game {
         self.stock.shares += new;
         self.stock.investors.push(Investor { name: o.investor.clone(), kind: "vc".into(), shares: new });
         self.cash += o.amount; self.today_rev.investment += o.amount;
+        self.last_post_money = post; self.last_round_day = self.day;
         let pct = new / self.stock.shares * 100.0;
         self.log("finance", "Раунд закрыт", &format!("{}: {} за {:.1}% (post-money {})", o.investor, fmt_money(o.amount), pct, fmt_money(post)), false);
         Ok(format!("Получено {} за {:.1}%", fmt_money(o.amount), pct))
@@ -1412,19 +1571,33 @@ impl Game {
             "staff": self.staff.len(), "devices": self.total_devices(), "models": self.models.iter().filter(|m| m.status == "done").count(),
             "training": self.models.iter().filter(|m| m.status == "training").count(),
             "valuation": self.valuation, "reputation": self.reputation, "currency": self.currency, "game_over": self.game_over,
-            "premise": self.premise_ref().name, "news_count": self.news.len(),
+            "premise": self.premise_ref().name, "news_count": self.news.len(), "job": self.job, "sections": self.sections(),
         })
+    }
+
+    pub fn sections(&self) -> Vec<&'static str> {
+        ["dashboard", "job", "company", "research", "models", "datasets", "hardware", "premises", "datacenters", "finance", "api",
+         "benchmarks", "exchange", "competitors", "contacts", "events", "settings"].into_iter().filter(|s| self.bon.has_section(s)).collect()
     }
 
     pub fn catalog(&self) -> Value {
         let y = self.year();
+        let yf = self.yf();
         let devs: Vec<Value> = DEVICES.iter().map(|d| json!({"d": d, "available": d.year <= y, "street_price": self.hw_price(d),
             "owned": self.devices.get(d.id).copied().unwrap_or(0), "rented": self.rented.get(d.id).copied().unwrap_or(0), "free": self.free_devices(d.id)})).collect();
         let research: Vec<Value> = data::RESEARCH.iter().map(|r| json!({"r": r, "done": self.researched(r.id),
             "active": self.research_active.iter().find(|a| a.id == r.id).map(|a| a.progress),
-            "reqs_met": r.req.iter().all(|q| self.researched(q)), "ahead_years": (r.year - y).max(0)})).collect();
+            "reqs_met": r.req.iter().all(|q| self.researched(q)), "ahead_years": (r.year - y).max(0), "unlocks": techs::unlock_text(r.id),
+            "price": r.cost * (1.0 + 0.6 * (r.year - y).max(0) as f64).min(20.0) * salary_year_factor(yf, "rs"),
+            "req_names": r.req.iter().map(|q| data::research(q).map(|x| x.name).unwrap_or(q)).collect::<Vec<_>>()})).collect();
         let datasets: Vec<Value> = data::DATASETS.iter().map(|d| json!({"d": d, "available": d.year <= y, "owned": self.datasets.iter().any(|x| x == d.id)})).collect();
-        let comps: Vec<Value> = self.competitors.iter().map(|c| { let info = COMPANIES.iter().find(|x| x.id == c.id).unwrap(); json!({"info": info, "state": c}) }).collect();
+        let comps: Vec<Value> = self.competitors.iter().map(|c| { let info = COMPANIES.iter().find(|x| x.id == c.id).unwrap();
+            let rv = data::real_valuation(c.id.as_str(), yf);
+            json!({"info": info, "state": c, "real_val": rv.map(|x| x.0), "val_note": rv.map(|x| x.1).unwrap_or("Нет публичных данных — оценка симуляции")}) }).collect();
+        let types: Vec<Value> = data::MODEL_TYPES.iter().map(|t| json!({"t": t, "unlocked": self.researched(t.req), "req_name": data::research(t.req).map(|r| r.name).unwrap_or(""),
+            "archs": data::ARCHS.iter().filter(|a| a.types.contains(&t.id)).map(|a| json!({"id": a.id, "name": a.name, "ok": self.researched(a.req), "req": data::research(a.req).map(|r| r.name).unwrap_or("")})).collect::<Vec<_>>()})).collect();
+        let jobs: Vec<Value> = techs::JOBS.iter().filter(|j| j.4 <= y).map(|j| json!({"id": j.0, "title": j.1, "full": self.job_salary(j.0, "full"), "part": self.job_salary(j.0, "part"),
+            "ok": j.3.is_empty() || self.researched(j.3), "req": data::research(j.3).map(|r| r.name).unwrap_or("")})).collect();
         json!({
             "devices": devs, "servers": data::SERVERS, "premises": PREMISES, "research": research, "archs": data::ARCHS,
             "model_types": data::MODEL_TYPES, "datasets": datasets, "benchmarks": data::BENCHMARKS, "roles": data::ROLES,
@@ -1436,6 +1609,10 @@ impl Game {
             "ref_prices": data::MODEL_TYPES.iter().map(|t| (t.id, ref_price(t.id, self.yf()))).collect::<BTreeMap<_, _>>(),
             "frontier": data::MODEL_TYPES.iter().map(|t| (t.id, frontier(t.id, self.yf()))).collect::<BTreeMap<_, _>>(),
             "loan_rate": base_rate(self.yf()) + 0.03,
+            "sections": self.sections(), "tabs": techs::TABS, "types": types, "jobs": jobs, "bonus": &self.bon,
+            "options": techs::OPTION_REQS.iter().map(|(n, id)| json!({"name": n, "id": id, "ok": self.researched(id)})).collect::<Vec<_>>(),
+            "valuation_parts": {"book": self.book_value(), "revenue": self.annual_revenue_ops(), "multiple": self.revenue_multiple(),
+                "last_round": self.last_post_money, "profit": self.annual_profit(), "rnd": self.rnd_spent},
             "capacity": {"power_kw": self.power_capacity_kw(), "it_kw": self.it_power_kw(), "pue": self.pue(), "servers": self.server_count(),
                 "server_cap": self.server_capacity(), "slots": self.device_slots(), "device_count": self.device_count(), "power_price": self.power_price(),
                 "liquid": self.liquid_capacity(), "infra_bonus": self.infra_bonus(), "mgmt": self.mgmt_factor()},
@@ -1471,6 +1648,25 @@ impl Game {
 mod tests {
     use super::*;
     #[test]
+    fn early_years_job_and_contracts() {
+        let mut g = Game::new(Config { start_year: 1990, capital: 5000.0, ..Default::default() });
+        assert!(g.sections().len() == 5, "{:?}", g.sections());
+        let r = g.command(&json!({"cmd": "take_job", "id": "programmer", "mode": "part"})); assert_eq!(r["ok"], true, "{}", r);
+        let r = g.command(&json!({"cmd": "research", "id": "biz_office"})); assert_eq!(r["ok"], true, "{}", r);
+        let id = g.contract_offers[0].id;
+        let r = g.command(&json!({"cmd": "take_contract", "id": id})); assert_eq!(r["ok"], true, "{}", r);
+        let c0 = g.cash;
+        g.tick(365);
+        assert!(g.researched("biz_office"));
+        assert!(g.sections().contains(&"finance"));
+        assert!(g.contracts_done >= 1, "contracts done {}", g.contracts_done);
+        assert!(g.cash > c0, "cash {} -> {}", c0, g.cash);
+        assert!(g.valuation > 0.0 && g.valuation < 1e6, "val {}", g.valuation);
+        let c = g.catalog();
+        assert!(c["companies"].as_array().unwrap().iter().any(|x| x["info"]["id"] == "microsoft" && x["real_val"].as_f64().unwrap() > 1e9));
+        assert!(c["companies"].as_array().unwrap().iter().any(|x| x["info"]["id"] == "openai" && x["state"]["active"] == false));
+    }
+    #[test]
     fn run_years() {
         for y in [1990, 2005, 2015, 2023, 2026] {
             let mut g = Game::new(Config { start_year: y, capital: 1e6, ..Default::default() });
@@ -1484,6 +1680,8 @@ mod tests {
     #[test]
     fn train_small_llm_2023() {
         let mut g = Game::new(Config { start_year: 2023, capital: 5e7, ..Default::default() });
+        for id in ["biz_office", "biz_hw", "biz_models", "biz_sales"] { g.research_done.push(id.into()); }
+        g.refresh_bonus();
         // hire researchers
         for _ in 0..3 { let id = g.candidates[0].id; let _ = g.hire(id); }
         assert!(g.move_premise("smalloffice", false).is_ok());

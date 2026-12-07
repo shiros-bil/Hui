@@ -196,12 +196,19 @@ pub fn plan(c: &ModelCfg, ctx: &Ctx) -> Plan {
         _ => {}
     }
     if matches!(c.quant.as_str(), "int8" | "int4") && !r("quant") { p.errors.push("Квантизация требует исследования Quantization".into()); }
-    if c.rl == "rlhf" || c.pref_opt != "none" { if !r("rlhf") { p.errors.push("RLHF/DPO требует исследования RLHF".into()); } }
+    if c.rl == "rlhf" || matches!(c.pref_opt.as_str(), "dpo" | "kto") { if !r("rlhf") { p.errors.push("RLHF/DPO требует исследования RLHF".into()); } }
     if c.rl == "reasoning" && !r("reasoning") { p.errors.push("Reasoning RL требует исследования Reasoning".into()); }
     if c.rl == "rlaif" && !r("rl") { p.errors.push("RL требует исследования Reinforcement Learning".into()); }
     if c.synthetic_share > 0.0 && !r("synth") && c.synthetic_share > 0.3 { p.warnings.push("Без исследования Synthetic Data большая доля синтетики вызовет деградацию (model collapse)".into()); }
     if c.multimodality > 0 && !r("multimodal") { p.errors.push("Мультимодальность требует исследования Multimodal AI".into()); }
     if c.epochs <= 0.0 { p.errors.push("Количество эпох должно быть > 0".into()); }
+    let need = |p: &mut Plan, ok: bool, what: &str, id: &str| if !ok { p.errors.push(format!("{} требует исследования «{}»", what, research_name(id))); };
+    match c.optimizer.as_str() { "adam" | "adafactor" => need(&mut p, r("ml_adam"), "Оптимизатор", "ml_adam"), "adamw" | "lion" => need(&mut p, r("ml_adamw"), "Оптимизатор", "ml_adamw"), _ => {} }
+    match c.tokenizer.as_str() { "bpe" | "tiktoken" => need(&mut p, r("llm_bpe"), "Токенизатор", "llm_bpe"), "sentencepiece" => need(&mut p, r("llm_sp"), "Токенизатор", "llm_sp"), _ => {} }
+    if c.quant == "int4" { need(&mut p, r("inf_int4"), "INT4", "inf_int4"); }
+    if matches!(c.pref_opt.as_str(), "dpo" | "kto") { need(&mut p, r("llm_dpo"), "DPO/KTO", "llm_dpo"); }
+    if c.pref_opt == "ppo" { need(&mut p, r("rl_pg"), "PPO", "rl_pg"); }
+    if c.finetune == "instruct" { need(&mut p, r("llm_instruct"), "Instruct-дообучение", "llm_instruct"); }
 
     // --- Size ---
     let (pt, pa) = param_counts(c);

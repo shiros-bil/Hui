@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -26,70 +24,83 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-enum class Section(val title: String, val icon: ImageVector) {
-    Dashboard("Главная", Icons.Outlined.Dashboard), Company("Компания", Icons.Outlined.Groups), Premises("Помещения", Icons.Outlined.Business),
-    Hardware("Оборудование", Icons.Outlined.Memory), DataCenters("Дата-центры", Icons.Outlined.Dns), Research("Исследования", Icons.Outlined.Science),
-    Models("Модели", Icons.Outlined.Psychology), Datasets("Датасеты", Icons.Outlined.Storage), Benchmarks("Бенчмарки", Icons.Outlined.Leaderboard),
-    Api("API и веса", Icons.Outlined.Api), Finance("Финансы", Icons.Outlined.AccountBalance), Exchange("Биржа", Icons.Outlined.ShowChart),
-    Competitors("Конкуренты", Icons.Outlined.Domain), Contacts("Контакты", Icons.Outlined.Handshake), Events("События", Icons.Outlined.Newspaper),
-    Settings("Настройки", Icons.Outlined.Settings)
+enum class Section(val key: String, val title: String, val icon: ImageVector) {
+    Dashboard("dashboard", "Главная", Icons.Outlined.Dashboard), Job("job", "Работа", Icons.Outlined.Work),
+    Company("company", "Компания", Icons.Outlined.Groups), Research("research", "Исследования", Icons.Outlined.Science),
+    Models("models", "Модели", Icons.Outlined.Psychology), Datasets("datasets", "Датасеты", Icons.Outlined.Storage),
+    Hardware("hardware", "Оборудование", Icons.Outlined.Memory), Premises("premises", "Помещения", Icons.Outlined.Business),
+    DataCenters("datacenters", "Дата-центры", Icons.Outlined.Dns), Finance("finance", "Финансы", Icons.Outlined.AccountBalance),
+    Api("api", "API и продажи", Icons.Outlined.Api), Benchmarks("benchmarks", "Бенчмарки", Icons.Outlined.Leaderboard),
+    Exchange("exchange", "Биржа", Icons.Outlined.ShowChart), Competitors("competitors", "Конкуренты", Icons.Outlined.Domain),
+    Contacts("contacts", "Контакты", Icons.Outlined.Handshake), Events("events", "События", Icons.Outlined.Newspaper),
+    Settings("settings", "Настройки", Icons.Outlined.Settings)
 }
 
 @Composable
 fun GameScreen(gc: GameController) {
     var section by remember { mutableStateOf(Section.Dashboard) }
+    val unlocked = gc.summary.optJSONArray("sections")?.strs()?.toSet() ?: setOf("dashboard", "job", "company", "research", "settings")
+    val tabs = Section.entries.filter { it != Section.Settings && it.key in unlocked }
+    var seen by remember { mutableStateOf(unlocked) }
     Column(Modifier.fillMaxSize().background(Pal.bg)) {
-        TopBar(gc)
-        HorizontalDivider(color = Pal.line)
-        Row(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.width(168.dp).fillMaxHeight().background(Pal.panel).padding(vertical = 6.dp)) {
-                items(Section.entries.toList()) { s ->
-                    val sel = s == section
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp).clip(RoundedCornerShape(10.dp))
-                            .background(if (sel) Pal.accent.copy(alpha = 0.16f) else Color.Transparent)
-                            .clickable { section = s }
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(s.icon, contentDescription = null, tint = if (sel) Pal.accent else Pal.dim, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text(s.title, fontSize = 15.sp, color = if (sel) Pal.accent else Pal.text, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
-                    }
+        TopBar(gc) { section = Section.Settings }
+        // top tabs
+        Row(Modifier.fillMaxWidth().background(Pal.panel).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp)) {
+            tabs.forEach { s ->
+                val sel = s == section
+                val isNew = s.key !in seen
+                Row(
+                    Modifier.padding(horizontal = 2.dp).clip(RoundedCornerShape(10.dp))
+                        .background(if (sel) Pal.accent.copy(alpha = 0.16f) else Color.Transparent)
+                        .clickable { section = s; seen = seen + s.key }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(s.icon, contentDescription = null, tint = if (sel) Pal.accent else Pal.dim, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(s.title, fontSize = 14.sp, color = if (sel) Pal.accent else Pal.text, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                    if (isNew) Box(Modifier.padding(start = 5.dp).size(7.dp).clip(RoundedCornerShape(4.dp)).background(Pal.warn))
                 }
             }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                val scroll = rememberScrollState()
-                val scrollable = section != Section.Events
-                val pad = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)
-                Column(if (scrollable) Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 10.dp, vertical = 6.dp) else pad) {
-                    Text(section.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Pal.text, modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 4.dp))
-                    when (section) {
-                        Section.Dashboard -> DashboardSection(gc)
-                        Section.Company -> CompanySection(gc)
-                        Section.Premises -> PremisesSection(gc)
-                        Section.Hardware -> HardwareSection(gc)
-                        Section.DataCenters -> DataCentersSection(gc)
-                        Section.Research -> ResearchSection(gc)
-                        Section.Models -> ModelBuilderSection(gc)
-                        Section.Datasets -> DatasetsSection(gc)
-                        Section.Benchmarks -> BenchmarksSection(gc)
-                        Section.Api -> ApiSection(gc)
-                        Section.Finance -> FinanceSection(gc)
-                        Section.Exchange -> ExchangeSection(gc)
-                        Section.Competitors -> CompetitorsSection(gc)
-                        Section.Contacts -> ContactsSection(gc)
-                        Section.Events -> EventsSection(gc)
-                        Section.Settings -> SettingsSection(gc)
-                    }
-                    Spacer(Modifier.height(24.dp))
+            if (tabs.size < 16) Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Lock, null, tint = Pal.dim, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("ещё ${16 - tabs.size} — в «Исследования → Бизнес»", fontSize = 13.sp, color = Pal.dim, maxLines = 1)
+            }
+        }
+        HorizontalDivider(color = Pal.line)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val scroll = rememberScrollState()
+            val cur = if (section == Section.Settings || section.key in unlocked) section else Section.Dashboard
+            val scrollable = cur != Section.Events
+            val pad = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 6.dp)
+            Column(if (scrollable) Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 14.dp, vertical = 6.dp) else pad) {
+                when (cur) {
+                    Section.Dashboard -> DashboardSection(gc)
+                    Section.Job -> JobSection(gc)
+                    Section.Company -> CompanySection(gc)
+                    Section.Premises -> PremisesSection(gc)
+                    Section.Hardware -> HardwareSection(gc)
+                    Section.DataCenters -> DataCentersSection(gc)
+                    Section.Research -> ResearchSection(gc)
+                    Section.Models -> ModelBuilderSection(gc)
+                    Section.Datasets -> DatasetsSection(gc)
+                    Section.Benchmarks -> BenchmarksSection(gc)
+                    Section.Api -> ApiSection(gc)
+                    Section.Finance -> FinanceSection(gc)
+                    Section.Exchange -> ExchangeSection(gc)
+                    Section.Competitors -> CompetitorsSection(gc)
+                    Section.Contacts -> ContactsSection(gc)
+                    Section.Events -> EventsSection(gc)
+                    Section.Settings -> SettingsSection(gc)
                 }
-                gc.message?.let { msg ->
-                    LaunchedEffect(msg) { delay(4000); if (gc.message == msg) gc.message = null }
-                    Box(Modifier.align(Alignment.BottomCenter).padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Pal.text)
-                        .clickable { gc.message = null }.padding(horizontal = 18.dp, vertical = 12.dp)) {
-                        Text(msg, color = Pal.bg, fontSize = 15.sp)
-                    }
+                Spacer(Modifier.height(24.dp))
+            }
+            gc.message?.let { msg ->
+                LaunchedEffect(msg) { delay(4000); if (gc.message == msg) gc.message = null }
+                Box(Modifier.align(Alignment.BottomCenter).padding(16.dp).clip(RoundedCornerShape(12.dp)).background(Pal.text)
+                    .clickable { gc.message = null }.padding(horizontal = 18.dp, vertical = 12.dp)) {
+                    Text(msg, color = Pal.bg, fontSize = 15.sp)
                 }
             }
         }
@@ -97,21 +108,20 @@ fun GameScreen(gc: GameController) {
 }
 
 @Composable
-fun TopBar(gc: GameController) {
+fun TopBar(gc: GameController, onSettings: () -> Unit) {
     val s = gc.summary
     val cfg = gc.state.optJSONObject("cfg")
     Row(Modifier.fillMaxWidth().background(Pal.panel).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (cfg != null) Logo(cfg.optString("logo_glyph", "AI"), Color(cfg.optLong("logo_color", 0xFF4F8CFF)), 38)
-        Column(Modifier.padding(horizontal = 8.dp).widthIn(max = 170.dp)) {
+        if (cfg != null) Logo(cfg.optString("logo_glyph", "AI"), Color(cfg.optLong("logo_color", 0xFF4F8CFF)), 34)
+        Column(Modifier.padding(horizontal = 8.dp).widthIn(max = 180.dp)) {
             Text(cfg?.optString("company") ?: "", color = Pal.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(s.optString("date") + " · " + s.optString("premise"), color = Pal.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(s.optString("date"), color = Pal.dim, fontSize = 12.sp, maxLines = 1)
         }
-        // speed segmented control
         Row(Modifier.padding(horizontal = 6.dp).clip(RoundedCornerShape(10.dp)).background(Pal.panel2).padding(3.dp)) {
             SPEEDS.forEach { sp ->
                 val sel = gc.speed == sp
                 Box(Modifier.clip(RoundedCornerShape(8.dp)).background(if (sel) Pal.accent else Color.Transparent)
-                    .clickable { gc.speed = sp }.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                    .clickable { gc.speed = sp }.padding(horizontal = 8.dp, vertical = 6.dp)) {
                     if (sp == 0) Icon(Icons.Outlined.Pause, null, tint = if (sel) Pal.onAccent else Pal.text, modifier = Modifier.size(16.dp))
                     else Text("${sp}x", fontSize = 13.sp, color = if (sel) Pal.onAccent else Pal.text, fontWeight = FontWeight.Medium)
                 }
@@ -120,13 +130,11 @@ fun TopBar(gc: GameController) {
         val profit = s.d("profit_day")
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.End) {
             Stat("Деньги", gc.money(s.d("cash")), if (s.d("cash") < 0) Pal.bad else Pal.good)
-            Stat("Доход/день", gc.money(s.d("rev_day")))
-            Stat("Расход/день", gc.money(s.d("cost_day")))
-            Stat("Прибыль/день", gc.money(profit), if (profit >= 0) Pal.good else Pal.bad)
-            Stat("Сотрудники", s.optInt("staff").toString())
-            Stat("GPU/CPU", s.optInt("devices").toString())
-            Stat("Модели", "${s.optInt("models")}" + if (s.optInt("training") > 0) " (+${s.optInt("training")})" else "")
+            Stat("За день", (if (profit >= 0) "+" else "") + gc.money(profit), if (profit >= 0) Pal.good else Pal.bad)
             Stat("Стоимость", gc.money(s.d("valuation")), Pal.violet)
+        }
+        Box(Modifier.padding(start = 4.dp).clip(RoundedCornerShape(10.dp)).clickable { onSettings() }.padding(8.dp)) {
+            Icon(Icons.Outlined.Settings, "Настройки", tint = Pal.dim, modifier = Modifier.size(22.dp))
         }
     }
 }

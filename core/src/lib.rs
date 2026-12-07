@@ -4,6 +4,7 @@ pub mod calendar;
 pub mod data;
 pub mod game;
 pub mod model;
+pub mod techs;
 
 use game::{Config, Game};
 use serde_json::{json, Value};
@@ -21,7 +22,7 @@ pub fn api_new(cfg_json: &str) -> String {
 
 pub fn api_load(save: &str) -> String {
     match serde_json::from_str::<Game>(save) {
-        Ok(g) => { let s = g.summary().to_string(); *GAME.lock().unwrap() = Some(g); s }
+        Ok(mut g) => { g.refresh_bonus(); let s = g.summary().to_string(); *GAME.lock().unwrap() = Some(g); s }
         Err(e) => json!({"error": format!("Сохранение повреждено: {}", e)}).to_string(),
     }
 }

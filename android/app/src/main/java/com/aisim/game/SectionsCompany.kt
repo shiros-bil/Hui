@@ -23,6 +23,17 @@ fun DashboardSection(gc: GameController) {
     val st = gc.state
     val hist = st.optJSONArray("days_hist")?.let { a -> (0 until a.length()).map { a.getJSONArray(it) } } ?: emptyList()
     val sm = gc.summary
+    val secs = sm.optJSONArray("sections")?.strs() ?: emptyList()
+    val tips = buildList {
+        val contracts = st.optJSONArray("contracts")?.length() ?: 0
+        if (st.optString("job").isEmpty() && sm.d("cash") < 20000 && (st.optJSONArray("models")?.length() ?: 0) == 0) add("Денег мало — устройтесь на обычную работу во вкладке «Работа».")
+        if (contracts == 0) add("Возьмите контракт во вкладке «Работа» — это главный доход на старте.")
+        if ("finance" !in secs) add("Исследования → Бизнес: «Регистрация и бухгалтерия» откроет «Финансы» и «Помещения».")
+        if ("models" !in secs) add("Исследования → Бизнес: «Отдел разработки моделей» откроет создание ИИ-моделей.")
+        if ("hardware" !in secs) add("Исследования → Бизнес: «Закупка вычислительной техники» откроет «Оборудование».")
+        if ("models" in secs && (st.optJSONArray("models")?.length() ?: 0) == 0) add("Создайте первую модель во вкладке «Модели».")
+    }
+    if (tips.isNotEmpty()) Panel("Что делать дальше") { tips.take(3).forEach { Text("•  $it", fontSize = 14.sp, color = Pal.text, modifier = Modifier.padding(vertical = 2.dp)) } }
     Row(Modifier.fillMaxWidth()) {
         Kpi("Деньги", gc.money(sm.d("cash")), if (sm.d("cash") < 0) Pal.bad else Pal.good, Modifier.weight(1f))
         Kpi("Выручка в день", gc.money(sm.d("rev_day")), Pal.text, Modifier.weight(1f))
@@ -328,34 +339,6 @@ fun DataCentersSection(gc: GameController) {
 }
 
 // ================================================================ Research
-@Composable
-fun ResearchSection(gc: GameController) {
-    val list = gc.catalog.optJSONArray("research")?.objs() ?: emptyList()
-    Panel("Дерево исследований") {
-        Dim("Исследования из будущего доступны, но стоят дороже и идут дольше. Скорость зависит от исследователей и ML-инженеров. Технологии старше 5 лет на момент старта считаются общедоступными.")
-    }
-    list.groupBy { it.getJSONObject("r").optString("cat") }.forEach { (cat, items) ->
-        Panel(cat) {
-            items.forEach { e ->
-                val r = e.getJSONObject("r")
-                val done = e.optBoolean("done")
-                val active = if (e.isNull("active")) null else e.optDouble("active")
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text((if (done) "✓ " else "") + r.optString("name") + " (${r.optInt("year")})", fontSize = 15.sp,
-                            color = if (done) Pal.good else if (e.optBoolean("reqs_met")) Pal.text else Pal.dim)
-                        val req = r.optJSONArray("req")?.strs()?.joinToString { researchName(gc, it) }
-                        Dim("${r.optString("effect")} · ${gc.money(r.d("cost"))} (базово) · ${r.optInt("days")} дн. · сотрудников ${r.optInt("staff")}" + if (!req.isNullOrEmpty()) " · требует: $req" else "")
-                        if (e.optInt("ahead_years") > 0) Text("Опережает историю на ${e.optInt("ahead_years")} г.", color = Pal.warn, fontSize = 13.sp)
-                        if (active != null) Bar(active, Pal.good)
-                    }
-                    if (!done && active == null && e.optBoolean("reqs_met")) Btn("Начать") { gc.cmd("research", "id" to r.optString("id")) }
-                }
-            }
-        }
-    }
-}
-
 fun deviceImage(id: String) = "hw_" + when (id) {
     "mi300x", "mi325x" -> "mi250x"; "h200" -> "h100"; "gb200" -> "b200"; "tpuv5p" -> "tpuv4"; "trn2" -> "trn1"; else -> id
 }

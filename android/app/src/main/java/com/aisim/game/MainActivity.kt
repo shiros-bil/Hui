@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -20,6 +21,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
@@ -28,12 +32,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         gc = GameController(applicationContext, lifecycleScope)
+        // Fullscreen: hide status/navigation bars (swipe to show), content never goes under the cutout.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
         setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density * gc.uiScale, base.fontScale)) {
                 MaterialTheme(colorScheme = appColors()) {
                     Surface(Modifier.fillMaxSize(), color = Pal.bg) {
+                      Box(Modifier.fillMaxSize().displayCutoutPadding()) {
                         if (gc.inGame) GameScreen(gc) else MenuScreen(gc)
+                      }
                     }
                 }
             }
@@ -49,30 +61,52 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MenuScreen(gc: GameController) {
     var newGame by remember { mutableStateOf(false) }
+    var showLoad by remember { mutableStateOf(false) }
     if (newGame) { NewGameScreen(gc) { newGame = false }; return }
-    Row(Modifier.fillMaxSize().padding(24.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text("AI INDUSTRY", color = Pal.accent, fontSize = 34.sp, fontWeight = FontWeight.Black)
-            Text("SIMULATOR", color = Pal.text, fontSize = 34.sp, fontWeight = FontWeight.Black)
-            Spacer(Modifier.height(8.dp))
-            Dim("От гаража 1990 года до глобальной ИИ-корпорации. Ядро симуляции — Rust, интерфейс — Kotlin/Compose.")
-            Spacer(Modifier.height(16.dp))
-            Btn("Новая игра") { newGame = true }
-            Spacer(Modifier.height(12.dp))
-            Picture("pr_garage", Modifier.fillMaxWidth().height(190.dp))
-            gc.message?.let { Text(it, color = Pal.warn, fontSize = 14.sp) }
+    val slots = listOf("auto", "1", "2", "3", "4", "5").mapNotNull { sl -> gc.slotInfo(sl)?.let { sl to it } }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Row(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+            Text("AI Industry", color = Pal.text, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+            Text("Simulator", color = Pal.accent, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text("От гаража в 1990 году до глобальной ИИ-корпорации", color = Pal.dim, fontSize = 15.sp)
+            Spacer(Modifier.height(24.dp))
+            val auto = slots.firstOrNull { it.first == "auto" }
+            if (auto != null) MenuButton("Продолжить", auto.second, primary = true) { gc.load("auto") }
+            MenuButton("Новая игра", "Выбрать год, страну и стартовый капитал", primary = auto == null) { newGame = true }
+            if (slots.any { it.first != "auto" }) MenuButton("Загрузить", "${slots.count { it.first != "auto" }} сохранений") { showLoad = !showLoad }
+            if (showLoad) slots.filter { it.first != "auto" }.forEach { (sl, info) ->
+                Row(Modifier.widthIn(max = 420.dp).padding(start = 12.dp, top = 2.dp).clip(RoundedCornerShape(10.dp)).background(Pal.panel).clickable { gc.load(sl) }.padding(12.dp)) {
+                    Text("Слот $sl", color = Pal.text, fontSize = 14.sp, modifier = Modifier.width(70.dp))
+                    Text(info, color = Pal.dim, fontSize = 14.sp)
+                }
+            }
+            MenuButton(if (Pal.dark) "Светлая тема" else "Тёмная тема", null) { gc.setDark(!Pal.dark) }
+            gc.message?.let { Text(it, color = Pal.warn, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
         }
-        Column(Modifier.weight(1f)) {
-            H("Загрузить")
-            listOf("auto", "1", "2", "3", "4", "5").forEach { slot ->
-                val info = gc.slotInfo(slot)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(2.dp)) {
-                    Text(if (slot == "auto") "Автосохранение" else "Слот $slot", color = Pal.text, modifier = Modifier.width(130.dp), fontSize = 15.sp)
-                    Text(info ?: "пусто", color = Pal.dim, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    if (info != null) Btn("Загрузить") { gc.load(slot) }
+        if (hasImage(ctx, "pr_garage")) Box(Modifier.weight(1f).fillMaxHeight().padding(start = 24.dp).clip(RoundedCornerShape(20.dp))) {
+            Picture("pr_garage", Modifier.fillMaxSize())
+        } else Box(Modifier.weight(0.8f).fillMaxHeight().padding(start = 24.dp).clip(RoundedCornerShape(20.dp)).background(Pal.panel), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("1990 → 2026+", color = Pal.accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                listOf("Подработка и контракты", "249 технологий", "Модели, API и открытые веса", "Инвесторы, IPO и реальные конкуренты").forEach {
+                    Text(it, color = Pal.dim, fontSize = 15.sp, modifier = Modifier.padding(2.dp))
                 }
             }
         }
+    }
+}
+
+@Composable
+fun MenuButton(title: String, sub: String?, primary: Boolean = false, onClick: () -> Unit) {
+    Column(
+        Modifier.widthIn(min = 300.dp, max = 420.dp).padding(vertical = 5.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (primary) Pal.accent else Pal.panel).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 12.dp)
+    ) {
+        Text(title, color = if (primary) Pal.onAccent else Pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        if (sub != null) Text(sub, color = if (primary) Pal.onAccent.copy(alpha = 0.8f) else Pal.dim, fontSize = 13.sp)
     }
 }
 
