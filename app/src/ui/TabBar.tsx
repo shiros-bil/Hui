@@ -22,7 +22,10 @@ function Tab({ focused, label, icons, onPress, onLongPress }: { focused: boolean
 }
 
 /** Floating pill tab bar: icons only, the active tab expands with its label. */
-export function TabBar({ state, descriptors, navigation }: any) {
+export function TabBar({ state, descriptors, navigation, emitter, navigateToTab }: any) {
+  // expo-router 58 passes `emitter` + `navigateToTab`; older react-navigation passes `navigation`.
+  const ev = emitter ?? navigation;
+  const go = (route: any) => (navigateToTab ? navigateToTab(route.key) : navigation.navigate(route.name));
   const { c } = useTheme();
   const ins = useSafeAreaInsets();
   return (
@@ -34,10 +37,10 @@ export function TabBar({ state, descriptors, navigation }: any) {
           return (
             <Tab key={route.key} focused={focused} label={label} icons={TAB_ICONS[route.name] ?? ['ellipse-outline', 'ellipse']}
               onPress={() => {
-                const e = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-                if (!focused && !e.defaultPrevented) navigation.navigate(route.name);
+                const e = ev.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+                if (!focused && !e?.defaultPrevented) go(route);
               }}
-              onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}
+              onLongPress={() => ev.emit({ type: 'tabLongPress', target: route.key })}
             />
           );
         })}
