@@ -254,18 +254,27 @@ export function branchFrom(chatId: string, messageId: string): Chat | null {
 }
 
 /** Summarize older history into chat.summary (long-term memory). */
+/** Compression strength: how short and how selective the history summary is. */
+export const SUMMARY_LEVELS = [
+  { label: 'Слабое', words: 600, focus: 'all notable events in order, relationships and how they changed, important dialogue lines, items, places, promises, open threads, and the current situation in detail' },
+  { label: 'Среднее', words: 300, focus: 'key events, relationships, facts, open threads and the current situation' },
+  { label: 'Сильное', words: 150, focus: 'only the most important events, relationships and the current situation' },
+  { label: 'Максимум', words: 70, focus: 'the bare essentials: who is involved, what matters now, and the current situation' },
+] as const;
+
 export async function summarize(chatId: string): Promise<string | null> {
   const c = liveChat(chatId);
   if (!c) return 'Чат не найден';
   const prov = chatProvider(c);
   if (!prov) return 'Нет API';
   const key = await getKey(prov.id);
+  const lvl = SUMMARY_LEVELS[(prov.summaryStrength ?? 2) - 1];
   const transcript = c.messages.filter((m) => !m.excluded).map((m) => `${m.name}: ${stripThinking(m.swipes[m.swipeIndex]?.text ?? '')}`).join('\n');
   try {
     const r = await runChat(prov, key, {
-      kind: 'summary', sessionId: c.sessionId, model: prov.summaryModel || c.model || prov.model, stream: false, params: { ...prov.params, maxTokens: 2000, temperature: 0.3 },
+      kind: 'summary', sessionId: c.sessionId, model: prov.summaryModel || c.model || prov.model, stream: false, params: { ...prov.params, maxTokens: 2000 + lvl.words * 3, temperature: 0.3 },
       messages: [
-        { role: 'system', content: 'You are a precise summarizer for a roleplay. Summarize the story so far: key events, relationships, facts, current situation. Keep it under 250 words. Write in the language of the story.' },
+        { role: 'system', content: `You are a precise summarizer for a roleplay. Summarize the story so far: ${lvl.focus}. Keep it under ${lvl.words} words. Write in the language of the story.` },
         { role: 'user', content: (c.summary ? `Previous summary:\n${c.summary}\n\n` : '') + `Transcript:\n${transcript.slice(-24000)}` },
       ],
     }, appFetch);

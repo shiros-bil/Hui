@@ -4,7 +4,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
 import { secrets } from '../../src/core/db';
-import { appFetch } from '../../src/state/engine';
+import { appFetch, SUMMARY_LEVELS } from '../../src/state/engine';
 import { humanError, listModels, presetOf, testConnection } from '../../src/core/providers';
 import type { ApiFormat, ProviderConfig } from '../../src/core/types';
 import { safeJson } from '../../src/core/util';
@@ -85,6 +85,9 @@ export default function ProviderEdit() {
           <Toggle label="Streaming" hint="Ответ печатается по мере генерации" value={p.stream} onChange={(v) => set({ stream: v })} />
           <Dropdown label="Модель для сжатия контекста" value={p.summaryModel || ''} searchable items={[{ value: '', label: 'Та же, что в чате' }, ...Array.from(new Set([...(p.model ? [p.model] : []), ...p.models])).map((m) => ({ value: m, label: m }))]} onChange={(m) => set({ summaryModel: m || undefined })} />
           <T size={12} color={c.dim} style={{ marginTop: -4, marginBottom: 10 }}>Пишет краткое содержание истории, когда чат становится длинным. Подойдёт быстрая и дешёвая модель.</T>
+          <T size={13} color={c.sub}>Сила сжатия</T>
+          <Segmented<'1' | '2' | '3' | '4'> value={String(p.summaryStrength ?? 2) as any} onChange={(v) => set({ summaryStrength: Number(v) as 1 | 2 | 3 | 4 })} options={SUMMARY_LEVELS.map((l, i) => ({ value: String(i + 1) as any, label: l.label }))} />
+          <T size={12} color={c.dim} style={{ marginBottom: 10 }}>До ~{SUMMARY_LEVELS[(p.summaryStrength ?? 2) - 1].words} слов. Слабее — больше деталей сохраняется, но больше токенов в каждом запросе; сильнее — короче и дешевле, мелочи теряются.</T>
         </Section>
       </FadeIn>
 
