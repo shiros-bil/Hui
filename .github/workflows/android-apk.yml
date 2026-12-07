@@ -4,6 +4,8 @@ on:
     branches: ['**']
     paths: ['app/**', 'server/**', '.github/workflows/android-apk.yml']
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,6 +25,12 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
         with: { name: ai-rp-studio-apk, path: app/android/app/build/outputs/apk/release/*.apk }
+      - name: Publish to release "latest-apk" (stable direct link)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk AI-RP-Studio.apk
+          gh release view latest-apk >/dev/null 2>&1 || gh release create latest-apk --prerelease --title "AI RP Studio — последняя сборка" --notes "Автоматическая сборка APK" --target "$GITHUB_SHA"
+          gh release upload latest-apk AI-RP-Studio.apk --clobber
   server:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: server } }
