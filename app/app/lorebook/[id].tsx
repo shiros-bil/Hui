@@ -4,7 +4,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { exportLorebookST, newEntry } from '../../src/core/lorebook';
 import type { LoreEntry, Lorebook, LoreLogic, LorePosition } from '../../src/core/types';
-import { Btn, Card, Field, H, IconBtn, NumField, Row, Screen, Segmented, T, Toggle, useTheme } from '../../src/ui/kit';
+import { Btn, Card, Field, H, IconBtn, NumField, Row, Screen, Segmented, T, Toggle, animateLayout, useTheme } from '../../src/ui/kit';
 import { confirm, shareFile } from '../../src/ui/files';
 
 const POS: { value: LorePosition; label: string }[] = [
@@ -47,7 +47,7 @@ export default function LorebookEdit() {
       <H right={<IconBtn icon="add" onPress={() => { const e = newEntry({ title: 'Новая запись' }); set({ entries: [...book.entries, e] }); setOpen(e.id); }} />}>Записи ({book.entries.length})</H>
       <Field placeholder="Поиск по записям" value={q} onChangeText={setQ} />
       {entries.map((e) => (
-        <Card key={e.id} onPress={() => setOpen(open === e.id ? null : e.id)} style={!e.enabled ? { opacity: 0.5 } : undefined}>
+        <Card key={e.id} onPress={() => { animateLayout(); setOpen(open === e.id ? null : e.id); }} style={!e.enabled ? { opacity: 0.5 } : undefined}>
           <Row>
             <View style={{ flex: 1 }}>
               <T bold numberOfLines={1}>{e.constant ? '● ' : ''}{e.title || e.keys[0] || 'Без названия'}</T>

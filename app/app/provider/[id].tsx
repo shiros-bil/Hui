@@ -6,7 +6,8 @@ import { secrets } from '../../src/core/db';
 import { appFetch } from '../../src/state/engine';
 import { humanError, listModels, presetOf, testConnection } from '../../src/core/providers';
 import type { ApiFormat, ProviderConfig } from '../../src/core/types';
-import { Btn, Card, Chip, Field, H, NumField, Row, Screen, Segmented, T, Toggle, useTheme } from '../../src/ui/kit';
+import { Btn, Card, Chip, Dropdown, FadeIn, Field, H, NumField, Row, Screen, Segmented, T, Toggle, useTheme } from '../../src/ui/kit';
+import { OpenCodePanel } from '../../src/ui/OpenCodePanel';
 import { confirm } from '../../src/ui/files';
 import { safeJson } from '../../src/core/util';
 
@@ -43,15 +44,16 @@ export default function ProviderEdit() {
         <Btn icon="pulse-outline" title="Проверить" loading={busy === 'test'} onPress={async () => { setBusy('test'); setStatus(''); try { setStatus(await testConnection(p, await getK(), appFetch)); } catch (e) { setStatus('✕ ' + humanError(e)); } setBusy(''); }} />
         <Btn kind="ghost" icon="list-outline" title="Загрузить модели" loading={busy === 'models'} disabled={!caps.listModels} onPress={async () => { setBusy('models'); try { const m = await listModels(p, await getK(), appFetch); set({ models: m, model: p.model || m[0] || '' }); setStatus(`Загружено моделей: ${m.length}`); } catch (e) { Alert.alert('Ошибка', humanError(e)); } setBusy(''); }} />
       </Row>
-      {status ? <Card><T size={13} color={status.startsWith('✕') ? c.danger : c.ok}>{status}</T></Card> : null}
+      {status ? <FadeIn><Card><T size={13} color={status.startsWith('✕') ? c.danger : c.ok}>{status}</T></Card></FadeIn> : null}
 
       <H>Модель</H>
-      <Field value={p.model} onChangeText={(v) => set({ model: v.trim() })} placeholder="ID модели" autoCapitalize="none" />
+      <Dropdown label="Модель по умолчанию" value={p.model} searchable items={Array.from(new Set([...(p.model ? [p.model] : []), ...p.models])).map((m) => ({ value: m, label: m }))} onChange={(m) => set({ model: m })} placeholder={p.models.length ? 'Выберите модель' : 'Нажмите «Загрузить модели» или добавьте вручную'} />
       <Row>
         <Field value={manual} onChangeText={setManual} placeholder="Добавить модель вручную" autoCapitalize="none" />
         <Btn small title="+" onPress={() => { if (manual.trim()) { set({ models: Array.from(new Set([...p.models, manual.trim()])), model: manual.trim() }); setManual(''); } }} style={{ marginBottom: 12 }} />
       </Row>
-      <Row style={{ flexWrap: 'wrap', gap: 0 }}>{p.models.slice(0, 120).map((m) => <Chip key={m} label={m} active={m === p.model} onPress={() => set({ model: m })} onLongPress={() => set({ models: p.models.filter((x) => x !== m) })} />)}</Row>
+
+      {(p.kind === 'opencode-go' || p.kind === 'opencode-zen') && <OpenCodePanel prov={p} />}
 
       <H>Генерация</H>
       <NumField label="Макс. контекст (токены)" value={p.maxContext} step={1024} min={512} max={2000000} onChange={(v) => set({ maxContext: v })} />

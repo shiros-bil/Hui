@@ -5,7 +5,7 @@ import { useStore } from '../src/state/store';
 import { applyRegex } from '../src/core/prompt';
 import type { RegexScript } from '../src/core/types';
 import { uid } from '../src/core/util';
-import { Btn, Card, Field, IconBtn, Row, Screen, T, Toggle, useTheme } from '../src/ui/kit';
+import { Btn, Card, Field, IconBtn, Row, Screen, T, Toggle, animateLayout, useTheme } from '../src/ui/kit';
 import { confirm } from '../src/ui/files';
 
 export default function Regex() {
@@ -21,7 +21,7 @@ export default function Regex() {
       <Field label="Тестовая строка" value={test} onChangeText={setTest} multiline />
       {test ? <Card><T size={12} color={c.dim}>Результат (AI, отображение):</T><T selectable>{applyRegex(test, st.regex, 'display', false)}</T></Card> : null}
       {st.regex.map((r) => (
-        <Card key={r.id} onPress={() => setOpen(open === r.id ? null : r.id)} style={!r.enabled ? { opacity: 0.5 } : undefined}>
+        <Card key={r.id} onPress={() => { animateLayout(); setOpen(open === r.id ? null : r.id); }} style={!r.enabled ? { opacity: 0.5 } : undefined}>
           <T bold>{r.name}</T><T size={12} color={c.sub}>/{r.pattern}/{r.flags} → {r.replace}</T>
           {open === r.id && <View style={{ marginTop: 10 }} onStartShouldSetResponder={() => true}>
             <Field label="Название" value={r.name} onChangeText={(v) => set(r, { name: v })} />

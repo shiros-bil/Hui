@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Alert, FlatList, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { useStore } from '../../src/state/store';
-import { Avatar, Btn, Card, Chip, Empty, Field, IconBtn, Row, T, useTheme } from '../../src/ui/kit';
+import { Avatar, Btn, Card, Chip, Empty, FadeIn, Field, IconBtn, Row, T, useTheme } from '../../src/ui/kit';
 import { pickFile } from '../../src/ui/files';
 import { cardToCharacter, characterFromPng, isPng } from '../../src/core/cards';
 
@@ -46,8 +46,8 @@ export default function Characters() {
           </Row>
         </>}
         ListEmptyComponent={<Empty icon="people-outline" title="Нет персонажей" text="Создайте нового, импортируйте PNG/JSON карточку (V1/V2/V3) или найдите в каталоге Chub." action={<Row><Btn title="Создать" icon="add" onPress={() => router.push('/character/new')} /><Btn kind="ghost" title="Импорт" icon="download-outline" onPress={importCharacterFile} /></Row>} />}
-        renderItem={({ item }) => (
-          <Card onPress={() => router.push(`/character/${item.id}`)}>
+        renderItem={({ item, index }) => (
+          <FadeIn index={index}><Card onPress={() => router.push(`/character/${item.id}`)}>
             <Row>
               <Avatar uri={item.avatar} name={item.name} size={52} />
               <View style={{ flex: 1 }}>
@@ -56,7 +56,7 @@ export default function Characters() {
                 {item.tags.length > 0 && <T color={c.dim} size={11} numberOfLines={1}>{item.tags.join(' · ')}</T>}
               </View>
             </Row>
-          </Card>
+          </Card></FadeIn>
         )}
       />
     </View>

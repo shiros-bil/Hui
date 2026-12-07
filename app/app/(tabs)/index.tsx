@@ -2,7 +2,7 @@ import React from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useStore } from '../../src/state/store';
-import { Avatar, Btn, Card, Empty, H, Row, Screen, T, useTheme } from '../../src/ui/kit';
+import { Avatar, Btn, Card, Empty, FadeIn, H, Row, Screen, T, useTheme } from '../../src/ui/kit';
 
 export default function Home() {
   const { c } = useTheme();
@@ -26,14 +26,14 @@ export default function Home() {
         <Btn small icon="add" title="Персонаж" onPress={() => router.push('/character/new')} />
         <Btn small kind="ghost" icon="download-outline" title="Импорт" onPress={() => router.push('/characters')} />
         <Btn small kind="ghost" icon="compass-outline" title="Chub" onPress={() => router.push('/chub')} />
-        <Btn small kind="ghost" icon="flash-outline" title="OpenCode Go" onPress={() => router.push('/opencode')} />
+        <Btn small kind="ghost" icon="flash-outline" title="Провайдеры" onPress={() => router.push('/providers')} />
       </Row>
       <H>Недавние чаты</H>
-      {recent.length ? recent.map((ch) => {
+      {recent.length ? recent.map((ch, i) => {
         const ch0 = chars.find((x) => x.id === ch.characterIds[0]);
         const last = ch.messages[ch.messages.length - 1];
         return (
-          <Card key={ch.id} onPress={() => router.push(`/chat/${ch.id}`)}>
+          <FadeIn key={ch.id} index={i}><Card onPress={() => router.push(`/chat/${ch.id}`)}>
             <Row>
               <Avatar uri={ch0?.avatar} name={ch0?.name} size={42} />
               <View style={{ flex: 1 }}>
@@ -41,7 +41,7 @@ export default function Home() {
                 <T color={c.sub} size={13} numberOfLines={1}>{last ? `${last.name}: ${last.swipes[last.swipeIndex]?.text ?? ''}` : 'Пусто'}</T>
               </View>
             </Row>
-          </Card>
+          </Card></FadeIn>
         );
       }) : <Empty icon="chatbubbles-outline" title="Чатов пока нет" text="Создайте или импортируйте персонажа и начните ролевую игру." />}
       {favs.length > 0 && <>

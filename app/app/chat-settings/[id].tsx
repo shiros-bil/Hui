@@ -5,7 +5,9 @@ import { useStore } from '../../src/state/store';
 import { chatParticipants, chatProvider, chatToText, effectiveParams, summarize } from '../../src/state/engine';
 import { DEFAULT_PARAMS } from '../../src/core/providers';
 import type { Chat, SamplingParams } from '../../src/core/types';
-import { Btn, Card, Chip, Field, H, NumField, Row, Screen, T, Toggle, useTheme } from '../../src/ui/kit';
+import { Btn, Card, Chip, Dropdown, Field, H, NumField, Row, Screen, T, Toggle, useTheme } from '../../src/ui/kit';
+import { presetOf } from '../../src/core/providers';
+import { PROVIDER_ICON } from '../../src/ui/providerIcon';
 import { confirm, shareFile } from '../../src/ui/files';
 import { sessionId } from '../../src/core/util';
 
@@ -28,20 +30,17 @@ export default function ChatSettings() {
       <Field label="Название" value={chat.title} onChangeText={(v) => set({ title: v })} />
 
       <H>Персона</H>
-      <Row style={{ flexWrap: 'wrap', gap: 0 }}>{st.personas.map((p) => <Chip key={p.id} label={p.name} active={chat.personaId === p.id} onPress={() => set({ personaId: p.id })} />)}</Row>
+      <Dropdown value={chat.personaId} items={st.personas.map((p) => ({ value: p.id, label: p.name, sub: p.description, avatar: p.avatar ?? '' }))} onChange={(v) => set({ personaId: v })} />
 
       <H>Модель и API</H>
-      <Row style={{ flexWrap: 'wrap', gap: 0 }}>
-        {st.providers.map((p) => <Chip key={p.id} label={p.name} active={prov?.id === p.id} onPress={() => set({ providerId: p.id, model: undefined })} />)}
-      </Row>
+      <Dropdown label="Провайдер" value={prov?.id} items={st.providers.map((p) => ({ value: p.id, label: p.name, sub: presetOf(p.kind).label, icon: PROVIDER_ICON(p.kind) }))} onChange={(v) => set({ providerId: v, model: undefined })} placeholder="Нет провайдеров" />
       {prov && <>
-        <Field label={`Модель (пусто = по умолчанию: ${prov.model})`} value={chat.model ?? ''} onChangeText={(v) => set({ model: v || undefined })} autoCapitalize="none" />
-        <Row style={{ flexWrap: 'wrap', gap: 0 }}>{prov.models.slice(0, 40).map((m) => <Chip key={m} label={m} active={(chat.model || prov.model) === m} onPress={() => set({ model: m })} />)}</Row>
+        <Dropdown label="Модель" searchable value={chat.model || prov.model} items={Array.from(new Set([prov.model, ...prov.models].filter(Boolean))).map((m) => ({ value: m, label: m, sub: m === prov.model ? 'по умолчанию у провайдера' : undefined }))} onChange={(m) => set({ model: m === prov.model ? undefined : m })} placeholder="Сначала загрузите модели в настройках провайдера" />
         <T size={12} color={c.dim}>Смена провайдера или модели не затрагивает историю чата.</T>
       </>}
 
       <H>Пресет System Prompt</H>
-      <Row style={{ flexWrap: 'wrap', gap: 0 }}>{st.presets.map((p) => <Chip key={p.id} label={p.name} active={(chat.presetId ?? st.settings.activePresetId ?? st.presets[0]?.id) === p.id} onPress={() => set({ presetId: p.id })} />)}</Row>
+      <Dropdown value={chat.presetId ?? st.settings.activePresetId ?? st.presets[0]?.id} items={st.presets.map((p) => ({ value: p.id, label: p.name, icon: 'document-text-outline' as const }))} onChange={(v) => set({ presetId: v })} />
       <Field label="Chat Instructions (только для этого чата)" multiline value={chat.chatInstructions} onChangeText={(v) => set({ chatInstructions: v })} />
       <Field label="Author's Note" multiline value={chat.authorsNote} onChangeText={(v) => set({ authorsNote: v })} />
       <NumField label="Глубина Author's Note (сообщений от конца)" value={chat.authorsNoteDepth} min={0} max={100} onChange={(v) => set({ authorsNoteDepth: v })} />

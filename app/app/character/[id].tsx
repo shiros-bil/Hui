@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useStore } from '../../src/state/store';
@@ -15,7 +15,8 @@ export default function CharacterEdit() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { c } = useTheme();
   const existing = useStore((s) => s.characters.find((x) => x.id === id));
-  const chats = useStore((s) => s.chats.filter((x) => x.characterIds.includes(id!)));
+  const allChats = useStore((s) => s.chats);
+  const chats = useMemo(() => allChats.filter((x) => x.characterIds.includes(id!)), [allChats, id]);
   const [ch, setCh] = useState<Character>(() => existing ?? blankCharacter());
   const [tab, setTab] = useState<'main' | 'adv'>('main');
   useEffect(() => { if (existing && existing.id !== ch.id) setCh(existing); }, [existing]); // eslint-disable-line

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { useStore } from '../../src/state/store';
-import { Avatar, Card, Empty, Field, IconBtn, Row, T, useTheme } from '../../src/ui/kit';
+import { Avatar, Card, Empty, FadeIn, Field, IconBtn, Row, T, animateLayout, useTheme } from '../../src/ui/kit';
 import { confirm } from '../../src/ui/files';
 
 export default function Chats() {
@@ -27,11 +27,11 @@ export default function Chats() {
         contentContainerStyle={{ padding: 16 }}
         ListHeaderComponent={<Field placeholder="Поиск по истории чатов" value={q} onChangeText={setQ} />}
         ListEmptyComponent={<Empty icon="chatbubbles-outline" title={q ? 'Ничего не найдено' : 'Нет чатов'} text="Откройте персонажа и нажмите «Новый чат», или создайте групповой чат (иконка справа сверху)." />}
-        renderItem={({ item: { ch, hit } }) => {
+        renderItem={({ item: { ch, hit }, index }) => {
           const ps = ch.characterIds.map((id) => chars.find((x) => x.id === id));
           const last = ch.messages[ch.messages.length - 1];
           return (
-            <Card onPress={() => router.push(`/chat/${ch.id}`)} onLongPress={() => confirm('Удалить чат?', ch.title, () => del('chats', ch.id))}>
+            <FadeIn index={index}><Card onPress={() => router.push(`/chat/${ch.id}`)} onLongPress={() => confirm('Удалить чат?', ch.title, () => { animateLayout(); del('chats', ch.id); })}>
               <Row>
                 <Avatar uri={ps[0]?.avatar} name={ps[0]?.name ?? ch.title} size={46} />
                 <View style={{ flex: 1 }}>
@@ -40,7 +40,7 @@ export default function Chats() {
                   <T color={c.dim} size={11}>{ch.messages.length} сообщ. · {new Date(ch.updatedAt).toLocaleString()}</T>
                 </View>
               </Row>
-            </Card>
+            </Card></FadeIn>
           );
         }}
       />

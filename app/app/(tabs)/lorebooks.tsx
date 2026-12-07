@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { useStore } from '../../src/state/store';
-import { Btn, Card, Empty, IconBtn, Row, Screen, T, Toggle, useTheme } from '../../src/ui/kit';
+import { Btn, Card, Empty, FadeIn, IconBtn, Row, Screen, T, Toggle, useTheme } from '../../src/ui/kit';
 import { pickFile } from '../../src/ui/files';
 import { importLorebook, newLorebook } from '../../src/core/lorebook';
 
@@ -27,8 +27,8 @@ export default function Lorebooks() {
       <T color={c.sub} size={13}>Глобальные лорбуки активны во всех чатах. Локальные подключаются в настройках конкретного чата. Встроенные лорбуки персонажей подключаются автоматически.</T>
       <View style={{ height: 12 }} />
       {books.length === 0 && <Empty icon="book-outline" title="Нет лорбуков" text="Создайте лорбук или импортируйте JSON SillyTavern / character_book." action={<Row><Btn title="Создать" icon="add" onPress={create} /><Btn kind="ghost" title="Импорт" icon="download-outline" onPress={importLorebookFile} /></Row>} />}
-      {books.map((b) => (
-        <Card key={b.id} onPress={() => router.push(`/lorebook/${b.id}`)}>
+      {books.map((b, i) => (
+        <FadeIn key={b.id} index={i}><Card onPress={() => router.push(`/lorebook/${b.id}`)}>
           <Row>
             <View style={{ flex: 1 }}>
               <T bold>{b.name}</T>
@@ -36,7 +36,7 @@ export default function Lorebooks() {
             </View>
             <Toggle label="" value={b.enabled} onChange={(v) => upsert('lorebooks', { ...b, enabled: v })} />
           </Row>
-        </Card>
+        </Card></FadeIn>
       ))}
     </Screen>
   );

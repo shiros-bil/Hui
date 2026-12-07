@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, Easing, LayoutAnimation, Modal, Platform, UIManager, Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../state/store';
@@ -42,9 +42,14 @@ export function H({ children, right }: { children: React.ReactNode; right?: Reac
 
 export function Card({ children, onPress, onLongPress, style }: { children: React.ReactNode; onPress?: () => void; onLongPress?: () => void; style?: ViewStyle }) {
   const { c } = useTheme();
+  const sc = React.useRef(new Animated.Value(1)).current;
+  const to = (v: number) => Animated.spring(sc, { toValue: v, useNativeDriver: true, speed: 40, bounciness: 6 }).start();
+  const interactive = !!(onPress || onLongPress);
   return (
-    <Pressable onPress={onPress} onLongPress={onLongPress} style={({ pressed }) => [{ backgroundColor: c.card, borderColor: c.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14, marginBottom: 10, opacity: pressed && onPress ? 0.75 : 1, transform: [{ scale: pressed && onPress ? 0.99 : 1 }] }, style]}>
-      {children}
+    <Pressable onPress={onPress} onLongPress={onLongPress} onPressIn={() => interactive && to(0.97)} onPressOut={() => interactive && to(1)} disabled={!interactive} style={style?.flex ? { flex: style.flex } : undefined}>
+      <Animated.View style={[{ backgroundColor: c.card, borderColor: c.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 14, marginBottom: 10, transform: [{ scale: sc }] }, style, style?.flex ? { flex: 1 } : null]}>
+        {children}
+      </Animated.View>
     </Pressable>
   );
 }
@@ -170,6 +175,73 @@ export function Bar({ percent }: { percent?: number }) {
   return (
     <View style={{ height: 8, backgroundColor: c.card2, borderRadius: 4, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: c.border }}>
       <View style={{ width: `${p}%`, height: '100%', backgroundColor: p > 85 ? c.danger : c.accent }} />
+    </View>
+  );
+}
+
+// ---------- Animations ----------
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) UIManager.setLayoutAnimationEnabledExperimental(true);
+
+/** Smoothly animate the next layout change (list insert/remove, expand/collapse). */
+export function animateLayout() {
+  LayoutAnimation.configureNext(LayoutAnimation.create(220, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity));
+}
+
+/** Fade + slide-up on mount, staggered by index. */
+export function FadeIn({ children, index = 0, style }: { children: React.ReactNode; index?: number; style?: ViewStyle }) {
+  const v = React.useRef(new Animated.Value(0)).current;
+  React.useEffect(() => {
+    Animated.timing(v, { toValue: 1, duration: 320, delay: Math.min(index, 12) * 40, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, []); // eslint-disable-line
+  return <Animated.View style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] }]}>{children}</Animated.View>;
+}
+
+// ---------- Dropdown ----------
+export interface DropItem<V extends string> { value: V; label: string; sub?: string; icon?: keyof typeof Ionicons.glyphMap; avatar?: string }
+
+export function Dropdown<V extends string>({ label, value, items, onChange, placeholder = 'Выбрать…', searchable, footer }: { label?: string; value?: V; items: DropItem<V>[]; onChange: (v: V) => void; placeholder?: string; searchable?: boolean; footer?: React.ReactNode }) {
+  const { c, fs } = useTheme();
+  const ins = useSafeAreaInsets();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const cur = items.find((i) => i.value === value);
+  const list = q ? items.filter((i) => (i.label + ' ' + (i.sub ?? '')).toLowerCase().includes(q.toLowerCase())) : items;
+  return (
+    <View style={{ marginBottom: 12 }}>
+      {label ? <T size={13} color={c.sub} style={{ marginBottom: 6 }}>{label}</T> : null}
+      <Pressable onPress={() => setOpen(true)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, opacity: pressed ? 0.7 : 1 })}>
+        {cur?.icon ? <Ionicons name={cur.icon} size={18} color={c.text} /> : null}
+        <View style={{ flex: 1 }}>
+          <Text numberOfLines={1} style={{ color: cur ? c.text : c.dim, fontSize: fs(15) }}>{cur?.label ?? placeholder}</Text>
+          {cur?.sub ? <Text numberOfLines={1} style={{ color: c.dim, fontSize: fs(12) }}>{cur.sub}</Text> : null}
+        </View>
+        <Ionicons name="chevron-down" size={18} color={c.sub} />
+      </Pressable>
+      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
+        <Pressable style={{ flex: 1, backgroundColor: '#000b', justifyContent: 'flex-end' }} onPress={() => setOpen(false)}>
+          <Pressable style={{ backgroundColor: c.card, borderTopLeftRadius: 22, borderTopRightRadius: 22, borderWidth: 1, borderColor: c.border, maxHeight: '75%', paddingBottom: ins.bottom + 8 }}>
+            <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: c.border, marginVertical: 10 }} />
+            {label ? <T bold style={{ paddingHorizontal: 16, marginBottom: 6 }}>{label}</T> : null}
+            {searchable && <View style={{ paddingHorizontal: 12 }}><Field placeholder="Поиск" value={q} onChangeText={setQ} autoCapitalize="none" /></View>}
+            <ScrollView keyboardShouldPersistTaps="handled">
+              {list.map((i, n) => (
+                <FadeIn key={i.value} index={n}>
+                  <Pressable onPress={() => { setOpen(false); setQ(''); onChange(i.value); }} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: pressed ? c.card2 : 'transparent' })}>
+                    {i.avatar !== undefined ? <Avatar uri={i.avatar || undefined} name={i.label} size={34} /> : i.icon ? <Ionicons name={i.icon} size={20} color={c.text} /> : null}
+                    <View style={{ flex: 1 }}>
+                      <T numberOfLines={1}>{i.label}</T>
+                      {i.sub ? <T size={12} color={c.dim} numberOfLines={1}>{i.sub}</T> : null}
+                    </View>
+                    {i.value === value ? <Ionicons name="checkmark" size={20} color={c.text} /> : null}
+                  </Pressable>
+                </FadeIn>
+              ))}
+              {!list.length && <T color={c.dim} style={{ padding: 16 }}>Ничего нет</T>}
+            </ScrollView>
+            {footer ? <View style={{ paddingHorizontal: 12, paddingTop: 8 }} onTouchEnd={() => setOpen(false)}>{footer}</View> : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
