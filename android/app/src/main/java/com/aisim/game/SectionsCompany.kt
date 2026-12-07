@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import org.json.JSONObject
 
 // ================================================================ Dashboard
@@ -20,6 +22,14 @@ import org.json.JSONObject
 fun DashboardSection(gc: GameController) {
     val st = gc.state
     val hist = st.optJSONArray("days_hist")?.let { a -> (0 until a.length()).map { a.getJSONArray(it) } } ?: emptyList()
+    val sm = gc.summary
+    Row(Modifier.fillMaxWidth()) {
+        Kpi("Деньги", gc.money(sm.d("cash")), if (sm.d("cash") < 0) Pal.bad else Pal.good, Modifier.weight(1f))
+        Kpi("Выручка в день", gc.money(sm.d("rev_day")), Pal.text, Modifier.weight(1f))
+        Kpi("Прибыль в день", gc.money(sm.d("profit_day")), if (sm.d("profit_day") >= 0) Pal.good else Pal.bad, Modifier.weight(1f))
+        Kpi("Стоимость компании", gc.money(sm.d("valuation")), Pal.violet, Modifier.weight(1f))
+        Kpi("Репутация", "%.1f".format(sm.d("reputation")), Pal.accent, Modifier.weight(0.7f))
+    }
     Row {
         Column(Modifier.weight(1.3f)) {
             Panel("Денежный поток (последние дни)") {
@@ -29,15 +39,15 @@ fun DashboardSection(gc: GameController) {
             Panel("Баланс") { LineChart(listOf(hist.map { it.getDouble(3) } to Pal.accent)) }
         }
         Column(Modifier.weight(1f)) {
-            Panel("Офис") { PremiseCanvas(gc, Modifier.fillMaxWidth().height(170.dp)) }
+            Panel("Офис") { PremiseCanvas(gc, Modifier.fillMaxWidth().height(190.dp)) }
             Panel("Сейчас") {
                 val training = st.optJSONArray("models")?.objs()?.filter { it.optString("status") == "training" } ?: emptyList()
                 training.forEach { m ->
-                    Text("Обучение: ${m.getJSONObject("cfg").optString("name")}", fontSize = 12.sp, color = Pal.text)
+                    Text("Обучение: ${m.getJSONObject("cfg").optString("name")}", fontSize = 14.sp, color = Pal.text)
                     Bar(m.d("progress"), Pal.violet)
                 }
                 st.optJSONArray("research_active")?.objs()?.forEach { r ->
-                    Text("Исследование: ${researchName(gc, r.optString("id"))}", fontSize = 12.sp, color = Pal.text)
+                    Text("Исследование: ${researchName(gc, r.optString("id"))}", fontSize = 14.sp, color = Pal.text)
                     Bar(r.d("progress"), Pal.good)
                 }
                 KV("Репутация", "%.1f / 100".format(st.d("reputation")))
@@ -46,7 +56,7 @@ fun DashboardSection(gc: GameController) {
             }
             Panel("Последние события") {
                 st.optJSONArray("news")?.objs()?.takeLast(6)?.reversed()?.forEach { n ->
-                    Text("${GameController.dateOf(n.optLong("day"))} ${if (n.optBoolean("real")) "★" else "•"} ${n.optString("title")}", fontSize = 11.sp, color = if (n.optBoolean("real")) Pal.warn else Pal.text)
+                    Text("${GameController.dateOf(n.optLong("day"))} ${if (n.optBoolean("real")) "★" else "•"} ${n.optString("title")}", fontSize = 13.sp, color = if (n.optBoolean("real")) Pal.warn else Pal.text)
                 }
             }
         }
@@ -78,10 +88,10 @@ fun CompanySection(gc: GameController) {
             H("${roleName(gc, role)} — ${list.size}")
             list.forEach { e ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text((if (e.optBoolean("head")) "★ " else "") + e.optString("name"), fontSize = 12.sp, color = Pal.text, modifier = Modifier.weight(1.4f))
-                    Text("навык ${e.optInt("skill")}  опыт ${"%.1f".format(e.d("exp"))} г.", fontSize = 11.sp, color = Pal.dim, modifier = Modifier.weight(1.4f))
-                    Text("мотив. ${e.optInt("motivation")}", fontSize = 11.sp, color = if (e.d("motivation") < 50) Pal.bad else Pal.dim, modifier = Modifier.weight(0.8f))
-                    Text(gc.money(e.d("salary")) + "/год", fontSize = 11.sp, color = Pal.text, modifier = Modifier.weight(1f))
+                    Text((if (e.optBoolean("head")) "★ " else "") + e.optString("name"), fontSize = 14.sp, color = Pal.text, modifier = Modifier.weight(1.4f))
+                    Text("навык ${e.optInt("skill")}  опыт ${"%.1f".format(e.d("exp"))} г.", fontSize = 13.sp, color = Pal.dim, modifier = Modifier.weight(1.4f))
+                    Text("мотив. ${e.optInt("motivation")}", fontSize = 13.sp, color = if (e.d("motivation") < 50) Pal.bad else Pal.dim, modifier = Modifier.weight(0.8f))
+                    Text(gc.money(e.d("salary")) + "/год", fontSize = 13.sp, color = Pal.text, modifier = Modifier.weight(1f))
                     if (e.optInt("id") != 0) {
                         Btn("+10% ЗП", color = Pal.panel2) { gc.cmd("raise", "id" to e.optInt("id"), "pct" to 0.1) }
                         Btn("Глава", color = Pal.panel2) { gc.cmd("set_head", "id" to e.optInt("id")) }
@@ -94,10 +104,10 @@ fun CompanySection(gc: GameController) {
     Panel("Кандидаты (обновляются ежемесячно)") {
         st.optJSONArray("candidates")?.objs()?.forEach { e ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(e.optString("name"), fontSize = 12.sp, color = Pal.text, modifier = Modifier.weight(1.2f))
-                Text(roleName(gc, e.optString("role")), fontSize = 12.sp, color = Pal.accent, modifier = Modifier.weight(1.3f))
-                Text("навык ${e.optInt("skill")}, опыт ${e.optInt("exp")} г.", fontSize = 11.sp, color = Pal.dim, modifier = Modifier.weight(1.2f))
-                Text(gc.money(e.d("salary")) + "/год", fontSize = 12.sp, color = Pal.text, modifier = Modifier.weight(1f))
+                Text(e.optString("name"), fontSize = 14.sp, color = Pal.text, modifier = Modifier.weight(1.2f))
+                Text(roleName(gc, e.optString("role")), fontSize = 14.sp, color = Pal.accent, modifier = Modifier.weight(1.3f))
+                Text("навык ${e.optInt("skill")}, опыт ${e.optInt("exp")} г.", fontSize = 13.sp, color = Pal.dim, modifier = Modifier.weight(1.2f))
+                Text(gc.money(e.d("salary")) + "/год", fontSize = 14.sp, color = Pal.text, modifier = Modifier.weight(1f))
                 Btn("Нанять") { gc.cmd("hire", "id" to e.optInt("id")) }
             }
         }
@@ -166,7 +176,11 @@ fun PremisesSection(gc: GameController) {
     Row {
         Column(Modifier.weight(1.2f)) {
             Panel("Текущее помещение") {
-                PremiseCanvas(gc, Modifier.fillMaxWidth().height(240.dp))
+                val pid = gc.catalog.optJSONArray("premises")?.objs()?.getOrNull(cur)?.optString("id") ?: "garage"
+                Row {
+                    PremiseCanvas(gc, Modifier.weight(1f).height(230.dp))
+                    if (hasImage(LocalContext.current, "pr_$pid")) { Spacer(Modifier.width(8.dp)); Picture("pr_$pid", Modifier.weight(1f).height(230.dp)) }
+                }
                 KV("Электрическая мощность", "${power(cap.d("it_kw") * cap.d("pue"))} из ${power(cap.d("power_kw"))}")
                 KV("Серверы", "${cap.optInt("servers")} / ${cap.optInt("server_cap")}")
                 KV("Слоты для GPU/CPU", "${cap.optInt("device_count")} / ${cap.optInt("slots")}")
@@ -178,14 +192,18 @@ fun PremisesSection(gc: GameController) {
         Column(Modifier.weight(1f)) {
             Panel("Путь развития") {
                 gc.catalog.optJSONArray("premises")?.objs()?.forEachIndexed { i, p ->
-                    Column(Modifier.padding(vertical = 3.dp)) {
-                        Text("${i + 1}. ${p.optString("name")}" + if (i == cur) "  ← вы здесь" else "", color = if (i == cur) Pal.accent else Pal.text, fontSize = 13.sp)
+                    Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Picture("pr_${p.optString("id")}", Modifier.size(width = 96.dp, height = 72.dp), credit = false)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("${i + 1}. ${p.optString("name")}" + if (i == cur) "  ← вы здесь" else "", color = if (i == cur) Pal.accent else Pal.text, fontSize = 15.sp)
                         Dim("${"%.0f".format(p.d("area_m2"))} м² · до ${p.optInt("max_staff")} сотр. · ${p.optInt("max_servers")} серверов · ${power(p.d("power_kw"))} · PUE ${p.d("pue")}")
                         Dim("Аренда ${gc.money(p.d("rent_month"))}/мес · покупка ${gc.money(p.d("buy"))}")
                         if (i == cur + 1 || (i < cur && i > 0)) Row {
                             Btn("Арендовать") { gc.cmd("move_premise", "id" to p.optString("id"), "buy" to false) }
                             Btn("Купить", color = Pal.good) { gc.cmd("move_premise", "id" to p.optString("id"), "buy" to true) }
                         }
+                    }
                     }
                 }
             }
@@ -216,11 +234,13 @@ fun HardwareSection(gc: GameController) {
             val avail = e.optBoolean("available")
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Picture(deviceImage(d.optString("id")), Modifier.size(width = 120.dp, height = 84.dp), fit = ContentScale.Fit, credit = false)
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(d.optString("name") + if (!avail) "  (выйдет в ${d.optInt("year")})" else "", color = if (avail) Pal.text else Pal.dim, fontSize = 14.sp)
+                        Text(d.optString("name") + if (!avail) "  (выйдет в ${d.optInt("year")})" else "", color = if (avail) Pal.text else Pal.dim, fontSize = 16.sp)
                         Dim("${d.optString("vendor")} · ${d.optString("arch")} · ${d.optInt("year")} · ${d.optString("kind").uppercase()}")
                     }
-                    Text("Есть: ${e.optInt("owned")} · аренда: ${e.optInt("rented")} · свободно: ${e.optInt("free")}", fontSize = 11.sp, color = Pal.dim)
+                    Text("Есть: ${e.optInt("owned")} · аренда: ${e.optInt("rented")} · свободно: ${e.optInt("free")}", fontSize = 13.sp, color = Pal.dim)
                 }
                 Row {
                     Column(Modifier.weight(1f)) {
@@ -240,7 +260,7 @@ fun HardwareSection(gc: GameController) {
                     }
                 }
                 Dim("Технологии: ${d.optJSONArray("tech")?.strs()?.joinToString()}  ·  Источник: ${d.optString("src")}")
-                if (!d.optBoolean("ml_capable")) Text("Не пригоден для обучения нейросетей (нет программируемых вычислений)", color = Pal.warn, fontSize = 11.sp)
+                if (!d.optBoolean("ml_capable")) Text("Не пригоден для обучения нейросетей (нет программируемых вычислений)", color = Pal.warn, fontSize = 13.sp)
                 if (avail) Row {
                     if (!d.optBoolean("rent_only")) Btn("Купить ×$q") { gc.cmd("buy_device", "id" to d.optString("id"), "qty" to q) }
                     if (d.optString("kind") != "cpu" && d.d("rent_hour") > 0) Btn("Арендовать ×$q ($%.2f/ч)".format(d.d("rent_hour")), color = Pal.violet) { gc.cmd("rent_device", "id" to d.optString("id"), "qty" to q) }
@@ -252,7 +272,11 @@ fun HardwareSection(gc: GameController) {
         1 -> gc.catalog.optJSONArray("servers")?.objs()?.forEach { s ->
             val owned = gc.state.optJSONObject("servers")?.optInt(s.optString("id")) ?: 0
             Panel {
-                Text(s.optString("name"), color = Pal.text, fontSize = 14.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Picture(serverImage(s.optString("id")), Modifier.size(width = 120.dp, height = 84.dp), fit = ContentScale.Fit, credit = false)
+                    Spacer(Modifier.width(12.dp))
+                    Text(s.optString("name"), color = Pal.text, fontSize = 16.sp)
+                }
                 Dim("С ${s.optInt("year")} · слотов для ускорителей: ${s.optInt("slots")} · ${"%.0f".format(s.d("watts"))} W · ${if (s.optBoolean("liquid")) "жидкостное" else "воздушное"} охлаждение · ${gc.money(s.d("cost"))} · в наличии: $owned")
                 Dim("Включает CPU, ОЗУ, NVMe SSD, сеть и резервированные блоки питания. Источник: ${s.optString("src")}")
                 Btn("Купить ×$q") { gc.cmd("buy_server", "id" to s.optString("id"), "qty" to q) }
@@ -278,7 +302,7 @@ fun DataCentersSection(gc: GameController) {
     }
     gc.state.optJSONArray("datacenters")?.objs()?.forEach { d ->
         Panel(d.optString("name")) {
-            if (d.d("days_left") > 0) Text("Строится: осталось %.0f дней".format(d.d("days_left")), color = Pal.warn, fontSize = 12.sp)
+            if (d.d("days_left") > 0) Text("Строится: осталось %.0f дней".format(d.d("days_left")), color = Pal.warn, fontSize = 14.sp)
             Row {
                 Column(Modifier.weight(1f)) {
                     KV("Мощность", power(d.d("mw") * 1000))
@@ -318,11 +342,11 @@ fun ResearchSection(gc: GameController) {
                 val active = if (e.isNull("active")) null else e.optDouble("active")
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text((if (done) "✓ " else "") + r.optString("name") + " (${r.optInt("year")})", fontSize = 13.sp,
+                        Text((if (done) "✓ " else "") + r.optString("name") + " (${r.optInt("year")})", fontSize = 15.sp,
                             color = if (done) Pal.good else if (e.optBoolean("reqs_met")) Pal.text else Pal.dim)
                         val req = r.optJSONArray("req")?.strs()?.joinToString { researchName(gc, it) }
                         Dim("${r.optString("effect")} · ${gc.money(r.d("cost"))} (базово) · ${r.optInt("days")} дн. · сотрудников ${r.optInt("staff")}" + if (!req.isNullOrEmpty()) " · требует: $req" else "")
-                        if (e.optInt("ahead_years") > 0) Text("Опережает историю на ${e.optInt("ahead_years")} г.", color = Pal.warn, fontSize = 11.sp)
+                        if (e.optInt("ahead_years") > 0) Text("Опережает историю на ${e.optInt("ahead_years")} г.", color = Pal.warn, fontSize = 13.sp)
                         if (active != null) Bar(active, Pal.good)
                     }
                     if (!done && active == null && e.optBoolean("reqs_met")) Btn("Начать") { gc.cmd("research", "id" to r.optString("id")) }
@@ -331,3 +355,8 @@ fun ResearchSection(gc: GameController) {
         }
     }
 }
+
+fun deviceImage(id: String) = "hw_" + when (id) {
+    "mi300x", "mi325x" -> "mi250x"; "h200" -> "h100"; "gb200" -> "b200"; "tpuv5p" -> "tpuv4"; "trn2" -> "trn1"; else -> id
+}
+fun serverImage(id: String) = "srv_" + when (id) { "ws" -> "ws"; "srv2" -> "srv2"; else -> "dgx1" }

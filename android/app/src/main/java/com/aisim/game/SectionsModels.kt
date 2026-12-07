@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -185,14 +186,14 @@ fun ModelBuilderSection(gc: GameController) {
             val errors = plan.optJSONArray("errors")?.strs() ?: emptyList()
             val warnings = plan.optJSONArray("warnings")?.strs() ?: emptyList()
             if (errors.isNotEmpty() || warnings.isNotEmpty()) Panel("Проверка") {
-                errors.forEach { Text("✗ $it", color = Pal.bad, fontSize = 12.sp) }
-                warnings.forEach { Text("! $it", color = Pal.warn, fontSize = 12.sp) }
+                errors.forEach { Text("✗ $it", color = Pal.bad, fontSize = 14.sp) }
+                warnings.forEach { Text("! $it", color = Pal.warn, fontSize = 14.sp) }
             }
             Btn("Начать обучение", enabled = errors.isEmpty(), color = Pal.good) { gc.cmd(JSONObject().put("cmd", "start_model").put("cfg", cfg)); ver++ }
             Panel("Мои модели") {
                 gc.state.optJSONArray("models")?.objs()?.reversed()?.forEach { m ->
                     val c = m.getJSONObject("cfg")
-                    Text("${c.optString("name")} · ${c.optString("mtype")} · ${params(m.getJSONObject("plan").d("params_total"))}", fontSize = 12.sp, color = Pal.text)
+                    Text("${c.optString("name")} · ${c.optString("mtype")} · ${params(m.getJSONObject("plan").d("params_total"))}", fontSize = 14.sp, color = Pal.text)
                     when (m.optString("status")) {
                         "training" -> { Bar(m.d("progress"), Pal.violet); Btn("Остановить", color = Pal.bad) { gc.cmd("cancel_model", "id" to m.optInt("id")) } }
                         "done" -> Dim("Готова · качество %.1f%% (симуляция) · loss %.3f".format((m.optJSONObject("eval")?.d("quality") ?: 0.0) * 100, m.optJSONObject("eval")?.d("loss") ?: 0.0))
@@ -226,12 +227,14 @@ fun DatasetsSection(gc: GameController) {
         val d = e.getJSONObject("d")
         Panel {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Picture("ds_${d.optString("id")}", Modifier.size(width = 96.dp, height = 64.dp), fit = ContentScale.Fit, credit = false, bgWhite = true)
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(d.optString("name") + if (e.optBoolean("owned")) "  ✓ подключён" else "", fontSize = 14.sp, color = if (e.optBoolean("available")) Pal.text else Pal.dim)
+                    Text(d.optString("name") + if (e.optBoolean("owned")) "  ✓ подключён" else "", fontSize = 16.sp, color = if (e.optBoolean("available")) Pal.text else Pal.dim)
                     Dim("${d.optString("site")} · ${d.optString("kind")} · с ${d.optInt("year")} · ${bytesGB(d.d("size_tb") * 1000)} · ${d.optString("format")} · языки: ${d.optString("langs")}")
                     val vol = if (d.d("tokens_b") > 0) "${num(d.d("tokens_b") * 1e9)} токенов" else "${num(d.d("items"))} ${if (d.optString("kind") == "audio") "часов" else "объектов"}"
                     Dim("Объём: $vol · качество ${"%.0f".format(d.d("quality") * 100)}% · стоимость лицензии ${gc.money(d.d("cost"))}")
-                    Text("Лицензия: ${d.optString("license")} · Ограничения: ${d.optString("limits")}", fontSize = 11.sp, color = if (d.optBoolean("commercial_ok")) Pal.dim else Pal.warn)
+                    Text("Лицензия: ${d.optString("license")} · Ограничения: ${d.optString("limits")}", fontSize = 13.sp, color = if (d.optBoolean("commercial_ok")) Pal.dim else Pal.warn)
                 }
                 if (e.optBoolean("available") && !e.optBoolean("owned")) Btn("Подключить") { gc.cmd("buy_dataset", "id" to d.optString("id")) }
             }

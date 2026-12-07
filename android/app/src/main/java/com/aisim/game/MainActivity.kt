@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density * gc.uiScale, base.fontScale)) {
-                MaterialTheme(colorScheme = AppColors) {
+                MaterialTheme(colorScheme = appColors()) {
                     Surface(Modifier.fillMaxSize(), color = Pal.bg) {
                         if (gc.inGame) GameScreen(gc) else MenuScreen(gc)
                     }
@@ -58,15 +58,17 @@ fun MenuScreen(gc: GameController) {
             Dim("От гаража 1990 года до глобальной ИИ-корпорации. Ядро симуляции — Rust, интерфейс — Kotlin/Compose.")
             Spacer(Modifier.height(16.dp))
             Btn("Новая игра") { newGame = true }
-            gc.message?.let { Text(it, color = Pal.warn, fontSize = 12.sp) }
+            Spacer(Modifier.height(12.dp))
+            Picture("pr_garage", Modifier.fillMaxWidth().height(190.dp))
+            gc.message?.let { Text(it, color = Pal.warn, fontSize = 14.sp) }
         }
         Column(Modifier.weight(1f)) {
             H("Загрузить")
             listOf("auto", "1", "2", "3", "4", "5").forEach { slot ->
                 val info = gc.slotInfo(slot)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(2.dp)) {
-                    Text(if (slot == "auto") "Автосохранение" else "Слот $slot", color = Pal.text, modifier = Modifier.width(130.dp), fontSize = 13.sp)
-                    Text(info ?: "пусто", color = Pal.dim, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text(if (slot == "auto") "Автосохранение" else "Слот $slot", color = Pal.text, modifier = Modifier.width(130.dp), fontSize = 15.sp)
+                    Text(info ?: "пусто", color = Pal.dim, fontSize = 14.sp, modifier = Modifier.weight(1f))
                     if (info != null) Btn("Загрузить") { gc.load(slot) }
                 }
             }

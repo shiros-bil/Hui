@@ -36,7 +36,10 @@ class GameController(private val ctx: Context, private val scope: CoroutineScope
 
     init {
         uiScale = prefs.getFloat("ui_scale", 1f)
+        Pal.dark = prefs.getBoolean("dark", true)
     }
+
+    fun setDark(v: Boolean) { Pal.dark = v; prefs.edit().putBoolean("dark", v).apply() }
 
     fun setScale(v: Float) { uiScale = v; prefs.edit().putFloat("ui_scale", v).apply() }
 
