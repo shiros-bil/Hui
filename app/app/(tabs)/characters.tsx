@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Alert, FlatList, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { useStore } from '../../src/state/store';
-import { Avatar, Btn, Card, Chip, Empty, FadeIn, Field, IconBtn, Row, T, animateLayout, useTheme } from '../../src/ui/kit';
+import { Avatar, Btn, Card, Chip, Empty, FadeIn, Field, IconBtn, Row, T, animateLayout, useTheme, STAR } from '../../src/ui/kit';
 import { ActionSheet } from '../../src/ui/ActionSheet';
 import { DyingRow, ShatterImage } from '../../src/ui/Shatter';
 import { confirmDelete, duplicateCharacter, exportCharacter } from '../../src/state/characterActions';
@@ -48,7 +48,7 @@ export default function Characters() {
         ListHeaderComponent={<>
           <Field placeholder="Поиск" value={q} onChangeText={setQ} />
           <Row style={{ flexWrap: 'wrap', gap: 0 }}>
-            <Chip label="★ Избранное" active={favOnly} onPress={() => setFavOnly(!favOnly)} />
+            <Chip star label="Избранное" active={favOnly} onPress={() => setFavOnly(!favOnly)} />
             {folders.map((f) => <Chip key={f} label={`📁 ${f}`} active={folder === f} onPress={() => setFolder(folder === f ? null : f)} />)}
             {tags.map((t) => <Chip key={t} label={t} active={tag === t} onPress={() => setTag(tag === t ? null : t)} />)}
           </Row>
@@ -60,7 +60,7 @@ export default function Characters() {
         { icon: 'person-outline', label: 'Открыть', onPress: () => router.push(`/character/${menu.id}`) },
         { icon: 'chatbubble-outline', label: 'Начать чат', onPress: () => { const nc = createChat([menu.id]); router.push(`/chat/${nc.id}`); } },
         { icon: 'create-outline', label: 'Редактировать', onPress: () => router.push(`/character/edit/${menu.id}`) },
-        { icon: menu.favorite ? 'star' : 'star-outline', label: menu.favorite ? 'Убрать из избранного' : 'В избранное', onPress: () => useStore.getState().upsert('characters', { ...menu, favorite: !menu.favorite }) },
+        { icon: menu.favorite ? 'star' : 'star-outline', label: menu.favorite ? 'Убрать из избранного' : 'В избранное', color: STAR, onPress: () => useStore.getState().upsert('characters', { ...menu, favorite: !menu.favorite }) },
         { icon: 'copy-outline', label: 'Дублировать', onPress: () => { animateLayout(); duplicateCharacter(menu); } },
         { icon: 'image-outline', label: 'Экспорт PNG', onPress: () => exportCharacter(menu, 'png') },
         { icon: 'document-text-outline', label: 'Экспорт JSON V2', onPress: () => exportCharacter(menu, 'v2') },
@@ -80,7 +80,7 @@ function CharRow({ item, index, onMenu }: { item: Character; index: number; onMe
         <Row>
           {dying ? <ShatterImage uri={item.avatar} size={52} /> : <Avatar uri={item.avatar} name={item.name} size={52} />}
           <View style={{ flex: 1, opacity: dying ? 0.4 : 1 }}>
-            <T bold numberOfLines={1}>{item.favorite ? '★ ' : ''}{item.name}</T>
+            <T bold numberOfLines={1}>{item.favorite ? <T color={STAR}>★ </T> : null}{item.name}</T>
             <T color={c.sub} size={13} numberOfLines={2}>{item.shortDescription || item.description}</T>
             {item.tags.length > 0 && <T color={c.dim} size={11} numberOfLines={1}>{item.tags.join(' · ')}</T>}
           </View>

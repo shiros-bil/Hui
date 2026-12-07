@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Modal, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useStore } from '../../src/state/store';
@@ -7,7 +7,9 @@ import { appFetch } from '../../src/state/engine';
 import { autoTranslateCharacter } from '../../src/state/autoTranslate';
 import { deviceLang, translateCached } from '../../src/core/translate';
 import { chubImportCharacter, chubImportLorebook, chubSearch, fetchAsDataUri, type ChubNode, type ChubSort } from '../../src/core/chub';
-import { animateLayout, Btn, Card, Chip, Empty, Row, T, useTheme } from '../../src/ui/kit';
+import { animateLayout, Btn, Card, Chip, Empty, Row, STAR, T, useTheme } from '../../src/ui/kit';
+import { SmartImage } from '../../src/ui/SmartImage';
+import { RichText } from '../../src/ui/RichText';
 import { importCharacterFile } from './characters';
 import { importLorebookFile } from './lorebooks';
 
@@ -40,6 +42,9 @@ export default function Chub() {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<ChubNode | null>(null);
+  const [reveal, setReveal] = useState(false);
+  useEffect(() => setReveal(false), [open]);
+  const blurred = (n: ChubNode) => n.nsfw && s.chubNsfw && s.blurNsfw;
   const [importing, setImporting] = useState(false);
   const [showTags, setShowTags] = useState(false);
   const [tr, setTr] = useState<Record<string, string>>({});
@@ -135,11 +140,14 @@ export default function Chub() {
         ListFooterComponent={loading && items.length ? <ActivityIndicator color={c.text} /> : undefined}
         renderItem={({ item }) => (
           <Card onPress={() => setOpen(item)} style={{ flex: 1, padding: 0, overflow: 'hidden' }}>
-            <Image source={{ uri: item.avatar }} style={{ width: '100%', aspectRatio: 0.8, backgroundColor: c.card2 }} />
+            <View>
+              <SmartImage uri={item.avatar} size={200} blur={blurred(item) ? 40 : undefined} style={{ width: '100%', aspectRatio: 0.8, backgroundColor: c.card2 }} />
+              {blurred(item) && <View style={{ position: 'absolute', top: 8, left: 8, backgroundColor: NSFW_RED, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 }}><T size={11} bold color="#fff">18+</T></View>}
+            </View>
             <View style={{ padding: 10 }}>
               <T bold numberOfLines={1}>{t(item.name)}</T>
               <T color={c.sub} size={12} numberOfLines={2}>{t(item.tagline)}</T>
-              <T color={c.dim} size={11}>★ {item.starCount} · ⬇ {item.downloads}</T>
+              <T color={c.dim} size={11}><T size={11} color={STAR}>★</T> {item.starCount} · ⬇ {item.downloads}</T>
             </View>
           </Card>
         )}
@@ -147,11 +155,14 @@ export default function Chub() {
       <Modal visible={!!open} animationType="slide" onRequestClose={() => setOpen(null)} presentationStyle="pageSheet">
         {open && (
           <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
-            <Image source={{ uri: open.avatar }} style={{ width: '100%', aspectRatio: 1, borderRadius: 16, backgroundColor: c.card2 }} />
+            <Pressable onPress={() => setReveal(true)}>
+              <SmartImage uri={open.avatar} size={420} blur={blurred(open) && !reveal ? 50 : undefined} style={{ width: '100%', aspectRatio: 1, borderRadius: 16, backgroundColor: c.card2 }} />
+              {blurred(open) && !reveal && <View style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center' }}><T bold color="#fff">18+ · нажмите, чтобы показать</T></View>}
+            </Pressable>
             <T size={22} bold style={{ marginTop: 12 }}>{t(open.name)}</T>
             <Row style={{ flexWrap: 'wrap', gap: 0, marginTop: 8 }}>{open.topics.map((t) => <Chip key={t} label={t} />)}</Row>
             <T style={{ marginTop: 8 }}>{t(open.tagline)}</T>
-            <T color={c.sub} size={13} style={{ marginTop: 8 }} selectable>{t(open.description)}</T>
+            <RichText color={c.sub} size={13} style={{ marginTop: 8 }} selectable>{t(open.description)}</RichText>
             <Row style={{ marginTop: 16 }}>
               <Btn title={kind === 'characters' ? 'Импортировать персонажа' : 'Импортировать лорбук'} icon="download-outline" loading={importing} onPress={() => doImport(open)} style={{ flex: 1 }} />
               <Btn kind="ghost" title="Закрыть" onPress={() => setOpen(null)} />

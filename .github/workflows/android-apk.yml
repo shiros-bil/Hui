@@ -2,7 +2,7 @@ name: Android APK
 on:
   push:
     branches: ['**']
-    paths: ['app/**', 'server/**', '.github/workflows/android-apk.yml']
+    paths: ['app/**', '.github/workflows/android-apk.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -45,11 +45,3 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk AI-RP-Studio.apk
           gh release view latest-apk >/dev/null 2>&1 || gh release create latest-apk --prerelease --title "AI RP Studio — последняя сборка" --notes "Автоматическая сборка APK" --target "$GITHUB_SHA"
           gh release upload latest-apk AI-RP-Studio.apk --clobber
-  server:
-    runs-on: ubuntu-latest
-    defaults: { run: { working-directory: server } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - run: npm ci && npx tsc --noEmit

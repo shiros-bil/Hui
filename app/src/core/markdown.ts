@@ -7,8 +7,28 @@ const marked = new Marked({ gfm: true, breaks: true });
 const markedNoHtml = new Marked({ gfm: true, breaks: true });
 markedNoHtml.use({ renderer: { html(tok: any) { return escapeHtml(tok.text ?? tok.raw ?? ''); } } });
 
+/** Links to pictures / GIFs / videos are shown inline. */
+export const MEDIA_URL = /https?:\/\/[^\s<>()"'\]]+?\.(gif|png|jpe?g|webp|avif|mp4|webm|mov|m4v)(\?[^\s<>()"'\]]*?)?(?=[.,!?;:]*(?:$|[\s<>()"'\]]))/i;
+export const isVideoUrl = (u: string) => /\.(mp4|webm|mov|m4v)(\?|$)/i.test(u);
+function mediaHtml(url: string, alt = '') {
+  const u = escapeHtml(url);
+  return isVideoUrl(url)
+    ? `<video class="media" src="${u}" controls playsinline loop preload="metadata"></video>`
+    : `<img class="media" src="${u}" alt="${escapeHtml(alt)}" loading="lazy">`;
+}
+const mediaRenderer = { image(tok: any) { return /^https?:|^data:image\//i.test(tok.href ?? '') ? mediaHtml(tok.href, tok.text) : escapeHtml(tok.raw ?? ''); } };
+
 const ext = {
   extensions: [{
+    name: 'media', level: 'inline',
+    start(src: string) { const m = MEDIA_URL.exec(src); return m ? m.index : -1; },
+    tokenizer(src: string) {
+      const m = MEDIA_URL.exec(src);
+      if (!m || m.index !== 0) return undefined;
+      return { type: 'media', raw: m[0], url: m[0] };
+    },
+    renderer(tok: any) { return mediaHtml(tok.url); },
+  }, {
     name: 'spoiler', level: 'inline',
     start(src: string) { return src.indexOf('||'); },
     tokenizer(src: string) {
@@ -38,8 +58,8 @@ const ext = {
     renderer(tok: any) { return `<span class="math${tok.display ? ' display' : ''}">${escapeHtml(tok.text)}</span>`; },
   }],
 };
-marked.use(ext as any);
-markedNoHtml.use(ext as any);
+marked.use(ext as any, { renderer: mediaRenderer } as any);
+markedNoHtml.use(ext as any, { renderer: mediaRenderer } as any);
 
 export function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -53,7 +73,9 @@ Object.assign(wl, {
   input: ['type', 'checked', 'disabled'], ruby: common, rt: common, rp: common, s: common, del: common, ins: common,
   hr: common, br: [], center: common, figure: common, figcaption: common,
 });
-delete (wl as any).audio; delete (wl as any).video;
+delete (wl as any).audio;
+(wl as any).video = ['src', 'controls', 'playsinline', 'loop', 'muted', 'preload', 'poster', 'class'];
+(wl as any).img = Array.from(new Set([...((wl as any).img ?? []), 'loading']));
 
 const sanitizer = new FilterXSS({
   whiteList: wl,

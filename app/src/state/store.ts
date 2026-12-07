@@ -8,16 +8,16 @@ import { sessionId, uid } from '../core/util';
 /** Built-in regex scripts installed on first launch (user can edit/delete them). */
 export function builtinRegex(): RegexScript[] {
   return [
-    { id: uid(), name: 'Сжать длинные многоточия', pattern: '\\.{4,}', flags: 'g', replace: '…', enabled: true, applyTo: { user: false, ai: true, display: true, prompt: false } },
-    { id: uid(), name: 'Обрезать недописанное предложение', pattern: '([.!?…*"»)~])[^.!?…*"»)~]*$', flags: '', replace: '$1', enabled: true, applyTo: { user: false, ai: true, display: false, prompt: false } },
-    { id: uid(), name: 'Убрать лишние пустые строки', pattern: '\\n{3,}', flags: 'g', replace: '\\n\\n', enabled: true, applyTo: { user: true, ai: true, display: true, prompt: false } },
+    { id: uid(), name: 'Сжать длинные многоточия', pattern: '\\.{4,}', flags: 'g', replace: '…', enabled: false, applyTo: { user: false, ai: true, display: true, prompt: false } },
+    { id: uid(), name: 'Обрезать недописанное предложение', pattern: '([.!?…*"»)~])[^.!?…*"»)~]*$', flags: '', replace: '$1', enabled: false, applyTo: { user: false, ai: true, display: false, prompt: false } },
+    { id: uid(), name: 'Убрать лишние пустые строки', pattern: '\\n{3,}', flags: 'g', replace: '\\n\\n', enabled: false, applyTo: { user: true, ai: true, display: true, prompt: false } },
   ];
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark', fontScale: 1, bubbleStyle: 'bubbles', showAvatars: true, allowHtml: true, userName: 'User',
-  charsPerToken: 3.5, summarizeEvery: 0, autoTrim: true, chubNsfw: false, serverUrl: '', opencodeUsageUrl: '', promptCache: true,
-  autoTranslate: true, showThinking: false, confirmDelete: true,
+  charsPerToken: 3.5, summarizeEvery: 0, autoTrim: true, chubNsfw: false, opencodeUsageUrl: '', promptCache: true,
+  autoTranslate: true, showThinking: false, confirmDelete: true, blurNsfw: true, upscaleImages: true,
 };
 
 type Coll = 'characters' | 'personas' | 'lorebooks' | 'presets' | 'providers' | 'chats' | 'regex';
@@ -72,6 +72,11 @@ export const useStore = create<State>((set, get) => ({
     if (oldThink) {
       remove('regex', oldThink.id); regex = regex.filter((r) => r !== oldThink);
       const r = { ...builtinRegex()[0] }; put('regex', r.id, r); regex.push(r);
+    }
+    if (!settings.regexOffV1) { // built-in scripts are now off by default
+      const names = new Set(builtinRegex().map((r) => r.name));
+      regex = regex.map((r) => { if (!names.has(r.name) || !r.enabled) return r; const n = { ...r, enabled: false }; put('regex', n.id, n); return n; });
+      settings.regexOffV1 = true; put('settings', 'main', settings);
     }
     const chats = loadAll<Chat>('chats').map((c) => (c.sessionId ? c : { ...c, sessionId: sessionId() }));
     set({

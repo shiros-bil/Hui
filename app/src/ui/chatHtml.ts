@@ -16,7 +16,7 @@ export function chatShell(c: Theme, fontScale: number, bubbles: boolean, nonce: 
   const fs = Math.round(15 * fontScale);
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; media-src 'none'; style-src 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net data:; script-src 'nonce-${nonce}' https://cdn.jsdelivr.net; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; media-src https:; style-src 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net data:; script-src 'nonce-${nonce}' https://cdn.jsdelivr.net; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css">
 <style>
@@ -37,6 +37,7 @@ html,body{margin:0;padding:0;background:${c.bg};color:${c.text};font:${fs}px/1.5
 .c q,.c .q{color:${c.text}}
 .c a{color:${c.text};text-decoration:underline}
 .c img{max-width:100%;border-radius:10px}
+.c .media{display:block;max-width:100%;max-height:420px;border-radius:14px;margin:6px 0;background:#0002}
 .c pre{background:#0d0d0d;border:1px solid ${c.border};border-radius:10px;padding:10px;overflow:auto;font-size:.88em}
 .c code{font-family:ui-monospace,Menlo,monospace;font-size:.9em;background:${c.card2};padding:1px 4px;border-radius:5px}
 .c pre code{background:none;padding:0}

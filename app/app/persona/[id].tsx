@@ -1,14 +1,15 @@
 import React from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import type { Persona } from '../../src/core/types';
-import { Avatar, Btn, Field, Row, Screen } from '../../src/ui/kit';
+import { Avatar, Btn, Field, Row, Screen, T, useTheme } from '../../src/ui/kit';
 import { confirm, pickImageDataUri } from '../../src/ui/files';
 
 export default function PersonaEdit() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const st = useStore();
+  const { c } = useTheme();
   const p = st.personas.find((x) => x.id === id);
   if (!p) return null;
   const set = (x: Partial<Persona>) => st.upsert('personas', { ...p, ...x });
@@ -18,6 +19,7 @@ export default function PersonaEdit() {
       <Stack.Screen options={{ title: p.name }} />
       <Row style={{ marginBottom: 12 }}>
         <Pressable onPress={async () => { const u = await pickImageDataUri(); if (u) set({ avatar: u }); }}><Avatar uri={p.avatar} name={p.name} size={72} /></Pressable>
+        <View style={{ flex: 1 }}><T size={12} color={c.dim}>Нажмите на аватар, чтобы выбрать фото или GIF</T><Field placeholder="или URL картинки / GIF" value={p.avatar?.startsWith('data:') ? '' : p.avatar ?? ''} onChangeText={(v) => set({ avatar: v || undefined })} autoCapitalize="none" /></View>
       </Row>
       {F('name', 'Имя ({{user}})', false)}
       {F('age', 'Возраст', false)}

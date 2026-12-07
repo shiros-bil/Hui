@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { T, useTheme } from './kit';
 
-export interface SheetAction { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; danger?: boolean }
+export interface SheetAction { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; danger?: boolean; color?: string }
 
 /** Bottom sheet with a list of actions (used for the "⋯" menus). */
 export function ActionSheet({ visible, title, actions, onClose }: { visible: boolean; title?: string; actions: SheetAction[]; onClose: () => void }) {
@@ -19,7 +19,7 @@ export function ActionSheet({ visible, title, actions, onClose }: { visible: boo
           <ScrollView>
             {actions.map((a, i) => (
               <Pressable key={i} onPress={() => { onClose(); setTimeout(a.onPress, 60); }} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 14, backgroundColor: pressed ? c.card2 : 'transparent' })}>
-                <Ionicons name={a.icon} size={20} color={a.danger ? c.danger : c.text} />
+                <Ionicons name={a.icon} size={20} color={a.color ?? (a.danger ? c.danger : c.text)} />
                 <T color={a.danger ? c.danger : c.text}>{a.label}</T>
               </Pressable>
             ))}

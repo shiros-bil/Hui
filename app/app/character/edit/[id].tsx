@@ -50,7 +50,7 @@ export default function CharacterEdit() {
         <Pressable onPress={async () => { const u = await pickImageDataUri(); if (u) set('avatar', u); }}><Avatar uri={ch.avatar} name={ch.name} size={84} /></Pressable>
         <View style={{ flex: 1 }}>
           <Field placeholder="Имя" value={ch.name} onChangeText={(v) => set('name', v)} />
-          <Field placeholder="Аватар: URL (или нажмите на картинку)" value={ch.avatar?.startsWith('data:') ? '' : ch.avatar ?? ''} onChangeText={(v) => set('avatar', v || undefined)} autoCapitalize="none" />
+          <Field placeholder="Аватар: URL картинки / GIF (или нажмите на аватар)" value={ch.avatar?.startsWith('data:') ? '' : ch.avatar ?? ''} onChangeText={(v) => set('avatar', v || undefined)} autoCapitalize="none" />
         </View>
       </Row>
       {!isNew && <Row style={{ marginBottom: 8, flexWrap: 'wrap' }}>

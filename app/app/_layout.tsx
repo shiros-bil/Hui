@@ -6,6 +6,7 @@ import * as NavigationBar from 'expo-navigation-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useStore } from '../src/state/store';
 import { useTheme } from '../src/ui/kit';
+import { UpscaleHost } from '../src/ui/SmartImage';
 
 /** Shown instead of closing the app if a screen throws. */
 export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Promise<void> }) {
@@ -39,6 +40,7 @@ export default function Root() {
       <Stack screenOptions={{ headerStyle: { backgroundColor: c.bg }, headerTintColor: c.text, headerShadowVisible: false, contentStyle: { backgroundColor: c.bg }, animation: 'ios_from_right', animationDuration: 280, gestureEnabled: true, fullScreenGestureEnabled: true, headerTitleStyle: { fontWeight: '600' } }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       </Stack>
+      <UpscaleHost />
     </SafeAreaProvider>
   );
 }

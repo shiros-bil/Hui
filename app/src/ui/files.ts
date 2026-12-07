@@ -3,6 +3,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as ImagePicker from 'expo-image-picker';
 import { Alert, Platform } from 'react-native';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { base64ToBytes, b64ToUtf8, bytesToBase64, utf8ToB64 } from '../core/bytes';
 
 export interface Picked { name: string; bytes: Uint8Array; text: () => string; mime?: string }
@@ -16,10 +17,24 @@ export async function pickFile(types: string[] = ['*/*']): Promise<Picked | null
   return { name: a.name, bytes, mime: a.mimeType, text: () => b64ToUtf8(b64) };
 }
 
+/**
+ * Pick an avatar. GIFs are kept as-is (animation preserved); other images are kept whole (avatars are shown with
+ * "cover") and only downscaled to 1024px when bigger.
+ */
 export async function pickImageDataUri(): Promise<string | null> {
-  const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8, base64: true, allowsEditing: true, aspect: [1, 1] });
-  if (r.canceled || !r.assets?.[0]?.base64) return null;
-  return `data:${r.assets[0].mimeType ?? 'image/jpeg'};base64,${r.assets[0].base64}`;
+  const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, allowsEditing: false });
+  const a = r.assets?.[0];
+  if (r.canceled || !a) return null;
+  const gif = /gif/i.test(a.mimeType ?? '') || /\.gif$/i.test(a.fileName ?? a.uri);
+  if (gif) {
+    const b64 = await FileSystem.readAsStringAsync(a.uri, { encoding: FileSystem.EncodingType.Base64 });
+    if (b64.length > 12_000_000) { Alert.alert('GIF слишком большой', 'Выберите GIF до 8 МБ.'); return null; }
+    return `data:image/gif;base64,${b64}`;
+  }
+  const big = Math.max(a.width ?? 0, a.height ?? 0) > 1024;
+  const png = /png/i.test(a.mimeType ?? '');
+  const out = await manipulateAsync(a.uri, big ? [{ resize: (a.width ?? 0) >= (a.height ?? 0) ? { width: 1024 } : { height: 1024 } }] : [], { compress: 0.9, format: png ? SaveFormat.PNG : SaveFormat.JPEG, base64: true });
+  return out.base64 ? `data:image/${png ? 'png' : 'jpeg'};base64,${out.base64}` : null;
 }
 
 export async function shareFile(name: string, content: string | Uint8Array, mime: string) {

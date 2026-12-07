@@ -11,10 +11,9 @@ const ITEMS: [string, string, string, keyof typeof Ionicons.glyphMap][] = [
   ['/providers', 'Провайдеры', 'OpenAI, OpenRouter, Claude, Gemini, DeepSeek, Mistral, Groq, Together, SiliconFlow, OpenCode Go, свои', 'key-outline'],
   ['/prompts', 'System Prompt', "Пресеты, Jailbreak, Author's Note, порядок блоков", 'document-text-outline'],
   ['/regex', 'Regex Scripts', 'Обработка сообщений регулярками', 'code-slash-outline'],
-  ['/appearance', 'Внешний вид', 'Тема, размер текста, пузыри, HTML, токенизация, память', 'color-palette-outline'],
+  ['/appearance', 'Внешний вид', 'Тема, предпросмотр, сообщения, картинки, память', 'color-palette-outline'],
   ['/stats', 'Статистика', 'Запросы, токены, ошибки', 'stats-chart-outline'],
   ['/backup', 'Бэкап', 'Экспорт / импорт всех данных', 'archive-outline'],
-  ['/account', 'Аккаунт', 'Необязательно — всё работает локально', 'cloud-outline'],
 ];
 
 export default function Settings() {
@@ -65,7 +64,7 @@ export default function Settings() {
           </FadeIn>
         ))}
       </View>
-      <T color={c.dim} size={11} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.11.0</T>
+      <T color={c.dim} size={11} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.12.0</T>
     </Screen>
   );
 }

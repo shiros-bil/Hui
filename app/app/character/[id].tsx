@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Image, View } from 'react-native';
+import { View } from 'react-native';
+import { SmartImage } from '../../src/ui/SmartImage';
+import { RichText } from '../../src/ui/RichText';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
 import { createChat } from '../../src/state/engine';
 import { applyMacros } from '../../src/core/util';
-import { Avatar, Btn, Card, Chip, FadeIn, H, IconBtn, Row, Screen, Section, T, animateLayout, useTheme } from '../../src/ui/kit';
+import { STAR, Avatar, Btn, Card, Chip, FadeIn, H, IconBtn, Row, Screen, Section, T, animateLayout, useTheme } from '../../src/ui/kit';
 
 /** Read-only character page — what the user sees. Editing lives behind the pencil. */
 export default function CharacterView() {
@@ -24,13 +26,13 @@ export default function CharacterView() {
   return (
     <Screen>
       <Stack.Screen options={{ title: '', headerTransparent: false, headerRight: () => <Row style={{ gap: 0 }}>
-        <IconBtn icon={ch.favorite ? 'star' : 'star-outline'} onPress={toggleFav} />
+        <IconBtn icon={ch.favorite ? 'star' : 'star-outline'} color={ch.favorite ? STAR : undefined} onPress={toggleFav} />
         <IconBtn icon="create-outline" onPress={() => router.push(`/character/edit/${ch.id}`)} />
       </Row> }} />
       <FadeIn>
         <View style={{ alignItems: 'center', marginBottom: 18 }}>
           {ch.avatar
-            ? <Image source={{ uri: ch.avatar }} style={{ width: 168, height: 168, borderRadius: 40, backgroundColor: c.card2 }} />
+            ? <SmartImage uri={ch.avatar} size={168} style={{ width: 168, height: 168, borderRadius: 40, backgroundColor: c.card2 }} />
             : <Avatar name={ch.name} size={168} />}
           <T size={26} bold style={{ marginTop: 14, textAlign: 'center' }}>{ch.name}</T>
           {ch.shortDescription ? <T color={c.sub} style={{ textAlign: 'center', marginTop: 4, maxWidth: 320 }}>{M(ch.shortDescription)}</T> : null}
@@ -53,14 +55,14 @@ export default function CharacterView() {
 
       {ch.firstMessage ? <FadeIn index={2}>
         <H>Приветствие</H>
-        <Card onPress={() => { animateLayout(); setMore(!more); }}><T color={c.sub} numberOfLines={more ? undefined : 6}>{M(ch.firstMessage)}</T></Card>
+        <Card onPress={() => { animateLayout(); setMore(!more); }}>{more ? <RichText color={c.sub}>{M(ch.firstMessage)}</RichText> : <T color={c.sub} numberOfLines={6}>{M(ch.firstMessage).replace(/!\[[^\]]*\]\([^)]*\)/g, '🖼')}</T>}</Card>
       </FadeIn> : null}
 
       {(ch.description || ch.personality || ch.scenario) ? <FadeIn index={3}>
         <Section title="О персонаже" icon="person-outline" initiallyOpen={false}>
-          {ch.description ? <T color={c.sub} selectable style={{ marginBottom: 10 }}>{M(ch.description)}</T> : null}
-          {ch.personality ? <T color={c.sub} selectable style={{ marginBottom: 10 }}>{M(ch.personality)}</T> : null}
-          {ch.scenario ? <T color={c.sub} selectable style={{ marginBottom: 10 }}>{M(ch.scenario)}</T> : null}
+          {ch.description ? <RichText color={c.sub} selectable style={{ marginBottom: 10 }}>{M(ch.description)}</RichText> : null}
+          {ch.personality ? <RichText color={c.sub} selectable style={{ marginBottom: 10 }}>{M(ch.personality)}</RichText> : null}
+          {ch.scenario ? <RichText color={c.sub} selectable style={{ marginBottom: 10 }}>{M(ch.scenario)}</RichText> : null}
         </Section>
       </FadeIn> : null}
 
@@ -72,7 +74,7 @@ export default function CharacterView() {
 
       {ch.creatorNotes ? <FadeIn index={5}>
         <Section title="От автора" icon="information-circle-outline" initiallyOpen={false}>
-          <T color={c.sub} size={13} selectable style={{ marginBottom: 10 }}>{ch.creatorNotes}</T>
+          <RichText color={c.sub} size={13} selectable style={{ marginBottom: 10 }}>{ch.creatorNotes}</RichText>
           {ch.creator ? <T color={c.dim} size={12} style={{ marginBottom: 10 }}>{ch.creator}</T> : null}
         </Section>
       </FadeIn> : null}

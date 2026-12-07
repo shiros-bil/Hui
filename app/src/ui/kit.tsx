@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Animated, Easing, LayoutAnimation, Modal, Platform, UIManager, Image, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
+import { SmartImage } from './SmartImage';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../state/store';
 
+/** Favorite star color. */
+export const STAR = '#FFC83D';
 export const DARK = { bg: '#080808', card: '#111111', card2: '#181818', border: '#262626', text: '#F5F5F5', sub: '#9A9A9A', dim: '#5E5E5E', accent: '#FFFFFF', onAccent: '#080808', danger: '#FF5A5A', ok: '#7CFFA0' };
 export const LIGHT = { bg: '#FAFAFA', card: '#FFFFFF', card2: '#F0F0F0', border: '#E2E2E2', text: '#0A0A0A', sub: '#5E5E5E', dim: '#9A9A9A', accent: '#0A0A0A', onAccent: '#FFFFFF', danger: '#D32F2F', ok: '#1B873F' };
 export type Theme = typeof DARK;
@@ -130,11 +133,11 @@ export function Toggle({ label, value, onChange, hint }: { label: string; value:
   );
 }
 
-export function Chip({ label, active, onPress, onLongPress }: { label: string; active?: boolean; onPress?: () => void; onLongPress?: () => void }) {
+export function Chip({ label, active, onPress, onLongPress, star }: { label: string; active?: boolean; onPress?: () => void; onLongPress?: () => void; star?: boolean }) {
   const { c, fs } = useTheme();
   return (
     <Pressable onPress={onPress} onLongPress={onLongPress} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: active ? c.accent : c.border, backgroundColor: active ? c.accent : 'transparent', marginRight: 6, marginBottom: 6 }}>
-      <Text style={{ color: active ? c.onAccent : c.sub, fontSize: fs(13) }}>{label}</Text>
+      <Text style={{ color: active ? c.onAccent : c.sub, fontSize: fs(13) }}>{star ? <Text style={{ color: STAR }}>★ </Text> : null}{label}</Text>
     </Pressable>
   );
 }
@@ -145,7 +148,7 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
 
 export function Avatar({ uri, name, size = 48 }: { uri?: string; name?: string; size?: number }) {
   const { c } = useTheme();
-  if (uri) return <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2.6, backgroundColor: c.card2 }} />;
+  if (uri) return <SmartImage uri={uri} size={size} style={{ width: size, height: size, borderRadius: size / 2.6, backgroundColor: c.card2 }} />;
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2.6, backgroundColor: c.card2, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.border }}>
       <Text style={{ color: c.sub, fontSize: size * 0.4, fontWeight: '600' }}>{(name ?? '?').slice(0, 1).toUpperCase()}</Text>
