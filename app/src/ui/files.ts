@@ -21,7 +21,7 @@ export async function pickFile(types: string[] = ['*/*']): Promise<Picked | null
  * Pick an avatar. GIFs are kept as-is (animation preserved); other images are kept whole (avatars are shown with
  * "cover") and only downscaled to 1024px when bigger.
  */
-export async function pickImageDataUri(): Promise<string | null> {
+export async function pickImageDataUri(maxSide = 1024): Promise<string | null> {
   const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1, allowsEditing: false });
   const a = r.assets?.[0];
   if (r.canceled || !a) return null;
@@ -31,9 +31,9 @@ export async function pickImageDataUri(): Promise<string | null> {
     if (b64.length > 12_000_000) { Alert.alert('GIF слишком большой', 'Выберите GIF до 8 МБ.'); return null; }
     return `data:image/gif;base64,${b64}`;
   }
-  const big = Math.max(a.width ?? 0, a.height ?? 0) > 1024;
+  const big = Math.max(a.width ?? 0, a.height ?? 0) > maxSide;
   const png = /png/i.test(a.mimeType ?? '');
-  const out = await manipulateAsync(a.uri, big ? [{ resize: (a.width ?? 0) >= (a.height ?? 0) ? { width: 1024 } : { height: 1024 } }] : [], { compress: 0.9, format: png ? SaveFormat.PNG : SaveFormat.JPEG, base64: true });
+  const out = await manipulateAsync(a.uri, big ? [{ resize: (a.width ?? 0) >= (a.height ?? 0) ? { width: maxSide } : { height: maxSide } }] : [], { compress: 0.9, format: png ? SaveFormat.PNG : SaveFormat.JPEG, base64: true });
   return out.base64 ? `data:image/${png ? 'png' : 'jpeg'};base64,${out.base64}` : null;
 }
 

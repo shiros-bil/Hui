@@ -283,3 +283,9 @@ export function Pill({ label, tone = 'sub' }: { label: string; tone?: 'ok' | 'da
     </View>
   );
 }
+
+/** Rounded settings group. */
+export function Group({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
+  const { c } = useTheme();
+  return <View style={[{ backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border, paddingHorizontal: 14, paddingVertical: 4, marginBottom: 8 }, style]}>{children}</View>;
+}

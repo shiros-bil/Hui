@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
+import { startChat } from '../../src/ui/PersonaPicker';
 import { View } from 'react-native';
 import { SmartImage } from '../../src/ui/SmartImage';
 import { RichText } from '../../src/ui/RichText';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
-import { createChat } from '../../src/state/engine';
 import { applyMacros } from '../../src/core/util';
 import { STAR, Avatar, Btn, Card, Chip, FadeIn, H, IconBtn, Row, Screen, Section, T, animateLayout, useTheme } from '../../src/ui/kit';
 
@@ -20,7 +20,7 @@ export default function CharacterView() {
   const [more, setMore] = useState(false);
   if (!ch) return <Screen><Stack.Screen options={{ title: '' }} /></Screen>;
   const M = (t: string) => applyMacros(t, { char: ch.name, user });
-  const start = () => { const nc = createChat([ch.id]); router.push(`/chat/${nc.id}`); };
+  const start = () => startChat([ch.id]);
   const toggleFav = () => useStore.getState().upsert('characters', { ...ch, favorite: !ch.favorite });
 
   return (

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, Image, Keyboard, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Animated, Dimensions, Image, Keyboard, StyleSheet, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
@@ -10,6 +10,7 @@ import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rol
 import { renderMarkdown } from '../../src/core/markdown';
 import { applyRegex, formatThinking } from '../../src/core/prompt';
 import { chatShell } from '../../src/ui/chatHtml';
+import { SmartImage } from '../../src/ui/SmartImage';
 import { Btn, IconBtn, Row, T, useTheme } from '../../src/ui/kit';
 import type { Attachment, Message } from '../../src/core/types';
 import { pickFiles, pickPhotos, takePhoto } from '../../src/state/attachments';
@@ -43,7 +44,9 @@ export default function ChatScreen() {
   const kb = useKeyboardHeight(rootRef);
   const tick = useCallback(() => force((n) => n + 1), []);
 
-  const shell = useMemo(() => chatShell(c, s.fontScale, s.bubbleStyle === 'bubbles', NONCE, ''), [c, s.fontScale, s.bubbleStyle]);
+  const bgUri = useStore((st) => { const ch = st.chats.find((x) => x.id === id); return ch?.background || st.characters.find((x) => x.id === ch?.characterIds[0])?.background; });
+  const bgDim = useStore((st) => st.chats.find((x) => x.id === id)?.backgroundDim ?? 0.55);
+  const shell = useMemo(() => chatShell(c, s.fontScale, s.bubbleStyle === 'bubbles', NONCE, bgUri ? 'html,body{background:transparent!important}' : ''), [c, s.fontScale, s.bubbleStyle, !!bgUri]);
 
   // Push avatars once per change.
   useEffect(() => {
@@ -151,6 +154,11 @@ export default function ChatScreen() {
         <IconBtn icon="eye-outline" onPress={() => router.push(`/context/${chat.id}`)} />
         <IconBtn icon="options-outline" onPress={() => router.push(`/chat-settings/${chat.id}`)} />
       </Row> }} />
+      <View style={{ flex: 1 }}>
+      {bgUri ? <>
+        <SmartImage uri={bgUri} size={Math.max(Dimensions.get('window').height, Dimensions.get('window').width)} style={StyleSheet.absoluteFill as any} />
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: c.bg, opacity: bgDim }]} />
+      </> : null}
       <WV
         ref={web}
         originWhitelist={['about:blank']}
@@ -164,9 +172,10 @@ export default function ChatScreen() {
         mixedContentMode="never"
         setSupportMultipleWindows={false}
         onShouldStartLoadWithRequest={(r: { url: string }) => r.url === 'about:blank' || r.url.startsWith('data:')}
-        style={{ flex: 1, backgroundColor: c.bg }}
+        style={{ flex: 1, backgroundColor: bgUri ? 'transparent' : c.bg }}
         onLoadStart={() => { sentAtt.current.clear(); lastLen.current = -1; setReady(false); }}
       />
+      </View>
       <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: (kb > 0 ? kb : ins.bottom) + 8, backgroundColor: c.bg }}>
         {queued && (
           <Pressable onPress={() => { setText(queued.text); setAtts(queued.atts); setQueued(null); }} style={{ alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 8, maxWidth: '85%' }}>

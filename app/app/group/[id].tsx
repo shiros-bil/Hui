@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
+import { startChat } from '../../src/ui/PersonaPicker';
 import { router, Stack } from 'expo-router';
 import { useStore } from '../../src/state/store';
-import { createChat } from '../../src/state/engine';
 import { Avatar, Btn, Card, Field, Row, Screen, T, useTheme } from '../../src/ui/kit';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -23,7 +23,7 @@ export default function NewGroup() {
           </Card>
         );
       })}
-      <Btn title={`Создать (${sel.length})`} disabled={sel.length < 2} onPress={() => { const ch = createChat(sel, title || undefined); router.replace(`/chat/${ch.id}`); }} />
+      <Btn title={`Создать (${sel.length})`} disabled={sel.length < 2} onPress={() => startChat(sel, { title: title || undefined, replace: true })} />
     </Screen>
   );
 }

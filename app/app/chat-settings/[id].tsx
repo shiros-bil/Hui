@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Pressable, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { chatParticipants, chatProvider, chatToText, effectiveParams, summarize } from '../../src/state/engine';
-import { DEFAULT_PARAMS } from '../../src/core/providers';
+import { DEFAULT_PARAMS, presetOf } from '../../src/core/providers';
 import type { Chat, SamplingParams } from '../../src/core/types';
-import { Btn, Card, Chip, Dropdown, Field, H, NumField, Row, Screen, T, Toggle, useTheme } from '../../src/ui/kit';
-import { presetOf } from '../../src/core/providers';
+import { Avatar, Btn, Dropdown, Field, Group, H, NumField, Row, Screen, Section, T, Toggle, useTheme } from '../../src/ui/kit';
 import { ProviderLogo } from '../../src/ui/ProviderLogo';
-import { confirm, shareFile } from '../../src/ui/files';
+import { SmartImage } from '../../src/ui/SmartImage';
+import { confirm, pickImageDataUri, shareFile } from '../../src/ui/files';
 import { sessionId } from '../../src/core/util';
 
 export default function ChatSettings() {
@@ -17,68 +18,111 @@ export default function ChatSettings() {
   const st = useStore();
   const chat = st.chats.find((x) => x.id === id);
   const [sum, setSum] = useState(false);
+  const [bgUrl, setBgUrl] = useState('');
   if (!chat) return null;
   const set = (p: Partial<Chat>) => st.upsert('chats', { ...chat, ...p });
   const prov = chatProvider(chat);
   const params = prov ? effectiveParams(chat, prov) : DEFAULT_PARAMS;
   const setP = (k: keyof SamplingParams, v: any) => set({ params: { ...(chat.params ?? {}), [k]: v } });
-  const charBooks = chatParticipants(chat).map((x) => x.lorebook).filter(Boolean);
+  const parts = chatParticipants(chat);
+  const charBooks = parts.map((x) => x.lorebook).filter(Boolean);
+  const persona = st.personas.find((p) => p.id === chat.personaId);
+  const cardBg = parts[0]?.background;
+  const bg = chat.background || cardBg;
+  const dim = chat.backgroundDim ?? 0.55;
 
   return (
     <Screen>
       <Stack.Screen options={{ title: 'Настройки чата' }} />
-      <Field label="Название" value={chat.title} onChangeText={(v) => set({ title: v })} />
 
-      <H>Персона</H>
-      <Dropdown value={chat.personaId} items={st.personas.map((p) => ({ value: p.id, label: p.name, sub: p.description, avatar: p.avatar ?? '' }))} onChange={(v) => set({ personaId: v })} />
+      <Group style={{ paddingVertical: 12 }}>
+        <Row>
+          <View style={{ flexDirection: 'row' }}>
+            {parts.slice(0, 3).map((p, i) => <View key={p.id} style={{ marginLeft: i ? -14 : 0, borderRadius: 18, borderWidth: 2, borderColor: c.card }}><Avatar uri={p.avatar} name={p.name} size={44} /></View>)}
+          </View>
+          <View style={{ flex: 1 }}>
+            <T bold numberOfLines={1}>{parts.map((p) => p.name).join(', ') || chat.title}</T>
+            <T size={12} color={c.sub} numberOfLines={1}>за {persona?.name ?? 'User'} · {chat.messages.length} сообщ.</T>
+          </View>
+        </Row>
+      </Group>
 
-      <H>Модель и API</H>
-      <Dropdown label="Провайдер" value={prov?.id} items={st.providers.map((p) => ({ value: p.id, label: p.name, sub: presetOf(p.kind).label, left: <ProviderLogo kind={p.kind} size={20} color={c.text} /> }))} onChange={(v) => set({ providerId: v, model: undefined })} placeholder="Нет провайдеров" />
-      {prov && <>
-        <Dropdown label="Модель" searchable value={chat.model || prov.model} items={Array.from(new Set([prov.model, ...prov.models].filter(Boolean))).map((m) => ({ value: m, label: m, sub: m === prov.model ? 'по умолчанию у провайдера' : undefined }))} onChange={(m) => set({ model: m === prov.model ? undefined : m })} placeholder="Сначала загрузите модели в настройках провайдера" />
+      <H>Фон</H>
+      <Group style={{ paddingVertical: 12 }}>
+        <Pressable onPress={async () => { const u = await pickImageDataUri(1600); if (u) set({ background: u }); }}>
+          <View style={{ height: 170, borderRadius: 14, overflow: 'hidden', backgroundColor: c.bg, borderWidth: 1, borderColor: c.border }}>
+            {bg ? <>
+              <SmartImage uri={bg} size={400} style={{ position: 'absolute', width: '100%', height: '100%' }} />
+              <View style={{ position: 'absolute', width: '100%', height: '100%', backgroundColor: c.bg, opacity: dim }} />
+            </> : null}
+            <View style={{ flex: 1, padding: 12, justifyContent: 'flex-end', gap: 6 }}>
+              <View style={{ alignSelf: 'flex-start', backgroundColor: c.card, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 7 }}><T size={13}>Так будет выглядеть чат</T></View>
+              <View style={{ alignSelf: 'flex-end', backgroundColor: c.card2, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 7 }}><T size={13}>🙂</T></View>
+            </View>
+            {!bg && <View style={{ position: 'absolute', width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }} pointerEvents="none"><Ionicons name="image-outline" size={26} color={c.dim} /><T size={12} color={c.dim}>Нажмите, чтобы выбрать фото или GIF</T></View>}
+          </View>
+        </Pressable>
+        <T size={12} color={c.dim} style={{ marginTop: 8 }}>{chat.background ? 'Свой фон этого чата' : cardBg ? 'Фон из карточки персонажа' : 'Без фона'}</T>
+        <Row style={{ marginTop: 8 }}>
+          <View style={{ flex: 1 }}><Field placeholder="или ссылка на картинку / GIF" value={bgUrl} onChangeText={setBgUrl} autoCapitalize="none" onSubmitEditing={() => { if (/^https?:\/\//.test(bgUrl.trim())) { set({ background: bgUrl.trim() }); setBgUrl(''); } }} /></View>
+          <Btn small title="OK" disabled={!/^https?:\/\//.test(bgUrl.trim())} onPress={() => { set({ background: bgUrl.trim() }); setBgUrl(''); }} />
+        </Row>
+        {bg ? <>
+          <NumField label="Затемнение" value={Math.round(dim * 100)} step={5} min={0} max={90} onChange={(v) => set({ backgroundDim: v / 100 })} />
+          {chat.background ? <Btn small kind="ghost" icon="close" title={cardBg ? 'Вернуть фон карточки' : 'Убрать фон'} onPress={() => set({ background: undefined })} /> : null}
+        </> : null}
+      </Group>
+
+      <H>Модель</H>
+      <Group style={{ paddingVertical: 10 }}>
+        <Dropdown label="Провайдер" value={prov?.id} items={st.providers.map((p) => ({ value: p.id, label: p.name, sub: presetOf(p.kind).label, left: <ProviderLogo kind={p.kind} size={20} color={c.text} /> }))} onChange={(v) => set({ providerId: v, model: undefined })} placeholder="Нет провайдеров" />
+        {prov && <Dropdown label="Модель" searchable value={chat.model || prov.model} items={Array.from(new Set([prov.model, ...prov.models].filter(Boolean))).map((m) => ({ value: m, label: m, sub: m === prov.model ? 'по умолчанию у провайдера' : undefined }))} onChange={(m) => set({ model: m === prov.model ? undefined : m })} placeholder="Сначала загрузите модели в настройках провайдера" />}
+      </Group>
+
+      {(st.lorebooks.length > 0 || charBooks.length > 0) && <>
+        <H>Лорбуки</H>
+        <Group>
+          {[...st.lorebooks, ...(charBooks as any[])].map((b) => {
+            const isChar = charBooks.includes(b);
+            const on = !chat.disabledLorebookIds.includes(b.id) && (b.global || isChar || chat.lorebookIds.includes(b.id));
+            return <Toggle key={b.id} label={`${b.name}${b.global ? ' (глобальный)' : isChar ? ' (персонажа)' : ''}`} hint={`${b.entries.length} записей`} value={on} onChange={(v) => {
+              let lorebookIds = chat.lorebookIds.filter((x) => x !== b.id), disabled = chat.disabledLorebookIds.filter((x) => x !== b.id);
+              if (v && !b.global && !isChar) lorebookIds = [...lorebookIds, b.id];
+              if (!v && (b.global || isChar)) disabled = [...disabled, b.id];
+              set({ lorebookIds, disabledLorebookIds: disabled });
+            }} />;
+          })}
+        </Group>
       </>}
 
-      <H>Пресет System Prompt</H>
-      <Dropdown value={chat.presetId ?? st.settings.activePresetId ?? st.presets[0]?.id} items={st.presets.map((p) => ({ value: p.id, label: p.name, icon: 'document-text-outline' as const }))} onChange={(v) => set({ presetId: v })} />
-      <Field label="Chat Instructions (только для этого чата)" multiline value={chat.chatInstructions} onChangeText={(v) => set({ chatInstructions: v })} />
-      <Field label="Author's Note" multiline value={chat.authorsNote} onChangeText={(v) => set({ authorsNote: v })} />
-      <NumField label="Глубина Author's Note (сообщений от конца)" value={chat.authorsNoteDepth} min={0} max={100} onChange={(v) => set({ authorsNoteDepth: v })} />
+      <H>Память</H>
+      <Group style={{ paddingVertical: 10 }}>
+        <Field label="Заметки (всегда в контексте)" multiline value={chat.memory} onChangeText={(v) => set({ memory: v })} />
+        <Field label="Краткое содержание истории" multiline value={chat.summary} onChangeText={(v) => set({ summary: v })} />
+        <Btn kind="ghost" icon="sparkles-outline" title="Суммаризировать сейчас" loading={sum} onPress={async () => { setSum(true); const e = await summarize(chat.id); setSum(false); if (e) Alert.alert('Ошибка', e); }} />
+        <NumField label="Глубина контекста (сообщений, 0 = по токенам)" value={chat.contextDepth} min={0} max={1000} onChange={(v) => set({ contextDepth: v })} />
+      </Group>
 
-      <H>Лорбуки</H>
-      {[...st.lorebooks, ...(charBooks as any[])].map((b) => {
-        const isChar = charBooks.includes(b);
-        const on = !chat.disabledLorebookIds.includes(b.id) && (b.global || isChar || chat.lorebookIds.includes(b.id));
-        return <Toggle key={b.id} label={`${b.name}${b.global ? ' (глобальный)' : isChar ? ' (персонажа)' : ''}`} hint={`${b.entries.length} записей`} value={on} onChange={(v) => {
-          let lorebookIds = chat.lorebookIds.filter((x) => x !== b.id), disabled = chat.disabledLorebookIds.filter((x) => x !== b.id);
-          if (v && !b.global && !isChar) lorebookIds = [...lorebookIds, b.id];
-          if (!v && (b.global || isChar)) disabled = [...disabled, b.id];
-          set({ lorebookIds, disabledLorebookIds: disabled });
-        }} />;
-      })}
+      <Section title="Генерация" icon="options-outline" initiallyOpen={false} right={chat.params ? <Btn small kind="ghost" title="Сбросить" onPress={() => set({ params: undefined })} /> : undefined}>
+        <NumField label="Temperature" value={params.temperature} step={0.05} min={0} max={2} onChange={(v) => setP('temperature', v)} />
+        <NumField label="Top P" value={params.topP} step={0.01} min={0} max={1} onChange={(v) => setP('topP', v)} />
+        <NumField label="Top K (0 = выкл)" value={params.topK} step={1} min={0} max={500} onChange={(v) => setP('topK', v)} />
+        <NumField label="Max Tokens" value={params.maxTokens} step={50} min={16} max={32000} onChange={(v) => setP('maxTokens', v)} />
+        <NumField label="Repetition Penalty" value={params.repetitionPenalty} step={0.01} min={0.5} max={2} onChange={(v) => setP('repetitionPenalty', v)} />
+        <NumField label="Frequency Penalty" value={params.frequencyPenalty} step={0.05} min={-2} max={2} onChange={(v) => setP('frequencyPenalty', v)} />
+        <NumField label="Presence Penalty" value={params.presencePenalty} step={0.05} min={-2} max={2} onChange={(v) => setP('presencePenalty', v)} />
+        <Field label="Stop sequences (через |)" value={params.stop.join('|')} onChangeText={(v) => setP('stop', v.split('|').filter(Boolean))} />
+      </Section>
 
-      <H>Память и контекст</H>
-      <NumField label="Глубина контекста (сообщений, 0 = по токенам)" value={chat.contextDepth} min={0} max={1000} onChange={(v) => set({ contextDepth: v })} />
-      <Field label="Долгосрочная память (ручные заметки)" multiline value={chat.memory} onChangeText={(v) => set({ memory: v })} />
-      <Field label="Суммаризация истории" multiline value={chat.summary} onChangeText={(v) => set({ summary: v })} />
-      <Btn kind="ghost" icon="sparkles-outline" title="Суммаризировать сейчас" loading={sum} onPress={async () => { setSum(true); const e = await summarize(chat.id); setSum(false); if (e) Alert.alert('Ошибка', e); }} />
+      <Section title="Экспорт и сессия" icon="share-outline" initiallyOpen={false}>
+        <Row style={{ flexWrap: 'wrap' }}>
+          {(['txt', 'md', 'json'] as const).map((f) => <Btn key={f} small kind="ghost" title={f.toUpperCase()} onPress={() => shareFile(`${chat.title}.${f}`, chatToText(chat, f), f === 'json' ? 'application/json' : 'text/plain')} />)}
+        </Row>
+        <T size={12} color={c.dim} style={{ marginTop: 10 }}>ID сессии: {chat.sessionId}</T>
+        <Btn small kind="ghost" title="Новый ID сессии" onPress={() => set({ sessionId: sessionId() })} />
+      </Section>
 
-      <H right={<Btn small kind="ghost" title="Сбросить" onPress={() => set({ params: undefined })} />}>Advanced Generation Settings</H>
-      <NumField label="Temperature" value={params.temperature} step={0.05} min={0} max={2} onChange={(v) => setP('temperature', v)} />
-      <NumField label="Top P" value={params.topP} step={0.01} min={0} max={1} onChange={(v) => setP('topP', v)} />
-      <NumField label="Top K (0 = выкл)" value={params.topK} step={1} min={0} max={500} onChange={(v) => setP('topK', v)} />
-      <NumField label="Max Tokens" value={params.maxTokens} step={50} min={16} max={32000} onChange={(v) => setP('maxTokens', v)} />
-      <NumField label="Repetition Penalty" value={params.repetitionPenalty} step={0.01} min={0.5} max={2} onChange={(v) => setP('repetitionPenalty', v)} />
-      <NumField label="Frequency Penalty" value={params.frequencyPenalty} step={0.05} min={-2} max={2} onChange={(v) => setP('frequencyPenalty', v)} />
-      <NumField label="Presence Penalty" value={params.presencePenalty} step={0.05} min={-2} max={2} onChange={(v) => setP('presencePenalty', v)} />
-      <Field label="Stop sequences (через |)" value={params.stop.join('|')} onChangeText={(v) => setP('stop', v.split('|').filter(Boolean))} />
-
-      <H>Экспорт</H>
-      <Row style={{ flexWrap: 'wrap' }}>
-        {(['txt', 'md', 'json'] as const).map((f) => <Btn key={f} small kind="ghost" title={f.toUpperCase()} onPress={() => shareFile(`${chat.title}.${f}`, chatToText(chat, f), f === 'json' ? 'application/json' : 'text/plain')} />)}
-      </Row>
-      <Card style={{ marginTop: 16 }}><T size={12} color={c.dim}>ID сессии диалога: {chat.sessionId}</T></Card>
-      <Btn small kind="ghost" title="Новый ID сессии" onPress={() => set({ sessionId: sessionId() })} />
-      <Btn kind="danger" icon="trash-outline" title="Удалить чат" style={{ marginTop: 24 }} onPress={() => confirm('Удалить чат?', chat.title, () => { st.del('chats', chat.id); router.dismissTo('/chats'); })} />
+      <Btn kind="danger" icon="trash-outline" title="Удалить чат" style={{ marginTop: 16 }} onPress={() => confirm('Удалить чат?', chat.title, () => { st.del('chats', chat.id); router.dismissTo('/chats'); })} />
     </Screen>
   );
 }

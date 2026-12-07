@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useStore } from '../src/state/store';
 import { deviceLang } from '../src/core/translate';
-import { DARK, H, LIGHT, NumField, Screen, T, Toggle, useTheme } from '../src/ui/kit';
+import { DARK, Group, H, LIGHT, NumField, Screen, T, Toggle, useTheme } from '../src/ui/kit';
 
 /** Live mini-chat that follows every setting on this screen. */
 function Preview() {
@@ -65,11 +65,6 @@ function Choice<V extends string>({ value, options, onChange }: { value: V; opti
       })}
     </View>
   );
-}
-
-function Group({ children }: { children: React.ReactNode }) {
-  const { c } = useTheme();
-  return <View style={{ backgroundColor: c.card, borderRadius: 20, borderWidth: 1, borderColor: c.border, paddingHorizontal: 14, paddingVertical: 4, marginBottom: 8 }}>{children}</View>;
 }
 
 export default function Appearance() {

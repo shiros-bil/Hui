@@ -349,3 +349,14 @@ test('colored text markup', async () => {
   assert.ok(!renderMarkdown('/red/text/blue/').includes('clr'));
   assert.ok(renderMarkdown('/PURPLE/x/purple/', false).includes('clr-purple'));
 });
+
+test('V3 card background asset round-trips; media links render inline', () => {
+  const ch = cardToCharacter({ spec: 'chara_card_v3', data: { name: 'B', assets: [{ type: 'icon', uri: 'ccdefault:' }, { type: 'background', uri: 'https://x.com/bg.gif', name: 'bg', ext: 'gif' }] } });
+  assert.equal(ch.background, 'https://x.com/bg.gif');
+  const png = characterToPng(ch, base64ToBytes(BLANK_PNG_B64));
+  assert.equal(characterFromPng(png).background, 'https://x.com/bg.gif');
+  assert.equal(cardToCharacter({ spec: 'chara_card_v3', data: { name: 'C', assets: [{ type: 'background', uri: 'embeded://a.png' }] } }).background, undefined);
+  const html = renderMarkdown('see https://x.com/a.gif and https://x.com/v.mp4.');
+  assert.match(html, /<img class="media" src="https:\/\/x.com\/a.gif"/);
+  assert.match(html, /<video class="media" src="https:\/\/x.com\/v.mp4" controls/);
+});

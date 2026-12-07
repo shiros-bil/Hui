@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { startChat } from '../../src/ui/PersonaPicker';
 import { FlatList, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, Stack } from 'expo-router';
@@ -6,7 +7,6 @@ import { useStore } from '../../src/state/store';
 import { Avatar, Card, Empty, FadeIn, Field, IconBtn, Row, T, animateLayout, useTheme } from '../../src/ui/kit';
 import { DyingRow, ShatterImage } from '../../src/ui/Shatter';
 import { confirmDelete } from '../../src/state/characterActions';
-import { createChat } from '../../src/state/engine';
 import type { Chat } from '../../src/core/types';
 
 const preview = (ch: Chat) => {
@@ -45,7 +45,7 @@ function GroupCard({ g, open, toggle, index }: { g: Group; open: boolean; toggle
             <T bold numberOfLines={1}>{g.name}</T>
             <T color={c.sub} size={12} numberOfLines={1}>{g.chats.length} {g.chats.length === 1 ? 'чат' : g.chats.length < 5 ? 'чата' : 'чатов'} · {preview(g.chats[0])}</T>
           </View>
-          {g.charId && <IconBtn icon="add" size={20} onPress={() => { const nc = createChat([g.charId!]); router.push(`/chat/${nc.id}`); }} />}
+          {g.charId && <IconBtn icon="add" size={20} onPress={() => startChat([g.charId!])} />}
           <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={c.sub} />
         </Row>
       </Pressable>

@@ -6,6 +6,7 @@ export interface Character {
   id: ID;
   name: string;
   avatar?: string; // data URI or remote URL
+  background?: string; // chat background (card V3 asset type "background"), data URI or URL
   shortDescription: string; // tagline
   description: string; // full bio / description (Card V2 `description`)
   personality: string;
@@ -182,6 +183,8 @@ export interface Chat {
   summary: string; // long-term memory
   memory: string; // manual memory notes
   contextDepth: number; // max history messages (0 = unlimited)
+  background?: string; // chat background image / GIF (overrides the character's)
+  backgroundDim?: number; // 0..0.9 darkening over the background
   params?: Partial<SamplingParams>;
   createdAt: number;
   updatedAt: number;

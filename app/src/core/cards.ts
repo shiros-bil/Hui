@@ -88,6 +88,13 @@ export function blankCharacter(p: Partial<Character> = {}): Character {
   };
 }
 
+/** Chat background from a V3 card: assets[] entry of type "background" (only inline data or http(s) URIs are usable). */
+export function cardBackground(d: any): string | undefined {
+  const list = Array.isArray(d?.assets) ? d.assets : [];
+  const a = list.find((x: any) => x?.type === 'background' && typeof x.uri === 'string' && /^(https?:|data:image\/)/i.test(x.uri));
+  return a?.uri;
+}
+
 /** Parse any card JSON (V1 flat, V2 {spec:'chara_card_v2',data}, V3 {spec:'chara_card_v3',data}). */
 export function cardToCharacter(raw: any, avatar?: string): Character {
   if (raw?.format === 'airp-character' && raw.character) return { ...raw.character, id: uid(), avatar: avatar ?? raw.character.avatar };
@@ -97,6 +104,7 @@ export function cardToCharacter(raw: any, avatar?: string): Character {
   return blankCharacter({
     name: d.name,
     avatar,
+    background: cardBackground(d),
     shortDescription: d.tagline ?? ext.tagline ?? (d.creator_notes ? String(d.creator_notes).slice(0, 140) : ''),
     description: d.description ?? '',
     personality: d.personality ?? '',
@@ -134,7 +142,8 @@ export function characterToCardV2(c: Character) {
 
 export function characterToCardV3(c: Character) {
   const v2 = characterToCardV2(c);
-  return { spec: 'chara_card_v3', spec_version: '3.0', data: { ...v2.data, group_only_greetings: [], nickname: c.name, creation_date: Math.floor(c.createdAt / 1000), modification_date: Math.floor(c.updatedAt / 1000) } };
+  const assets = c.background && /^(https?:|data:image\/)/i.test(c.background) ? [{ type: 'background', uri: c.background, name: 'background', ext: (/^data:image\/(\w+)/.exec(c.background)?.[1] ?? c.background.split('?')[0].split('.').pop() ?? 'png').toLowerCase() }] : undefined;
+  return { spec: 'chara_card_v3', spec_version: '3.0', data: { ...v2.data, ...(assets ? { assets } : {}), group_only_greetings: [], nickname: c.name, creation_date: Math.floor(c.createdAt / 1000), modification_date: Math.floor(c.updatedAt / 1000) } };
 }
 
 export function characterFromPng(bytes: Uint8Array): Character {

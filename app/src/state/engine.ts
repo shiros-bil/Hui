@@ -37,10 +37,10 @@ function msg(role: Message['role'], name: string, text: string, characterId?: st
   return { id: uid(), role, name, characterId, swipes: [{ text, createdAt: Date.now() }], swipeIndex: 0, pinned: false, excluded: false, createdAt: Date.now() };
 }
 
-export function createChat(characterIds: string[], title?: string): Chat {
+export function createChat(characterIds: string[], title?: string, personaId?: string): Chat {
   const s = getState();
   const chars = characterIds.map((id) => s.characters.find((c) => c.id === id)!).filter(Boolean);
-  const persona = s.personas.find((p) => p.id === s.settings.activePersonaId) ?? s.personas[0];
+  const persona = s.personas.find((p) => p.id === personaId) ?? s.personas.find((p) => p.id === s.settings.activePersonaId) ?? s.personas[0];
   const user = persona?.name || s.settings.userName;
   const messages: Message[] = [];
   for (const c of chars) {

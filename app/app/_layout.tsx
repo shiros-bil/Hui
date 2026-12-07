@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useStore } from '../src/state/store';
 import { useTheme } from '../src/ui/kit';
 import { UpscaleHost } from '../src/ui/SmartImage';
+import { PersonaPickerHost } from '../src/ui/PersonaPicker';
 
 /** Shown instead of closing the app if a screen throws. */
 export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Promise<void> }) {
@@ -41,6 +42,7 @@ export default function Root() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       </Stack>
       <UpscaleHost />
+      <PersonaPickerHost />
     </SafeAreaProvider>
   );
 }

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { startChat } from '../../../src/ui/PersonaPicker';
 import { Alert, Pressable, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useStore } from '../../../src/state/store';
-import { createChat } from '../../../src/state/engine';
 import { blankCharacter, characterToCardV2, characterToCardV3, characterToPng, BLANK_PNG_B64 } from '../../../src/core/cards';
 import { base64ToBytes } from '../../../src/core/bytes';
 import { newLorebook } from '../../../src/core/lorebook';
@@ -10,6 +10,8 @@ import { uid } from '../../../src/core/util';
 import type { Character } from '../../../src/core/types';
 import { Avatar, Btn, Card, Field, H, IconBtn, NumField, Row, Screen, T, Toggle, useTheme } from '../../../src/ui/kit';
 import { confirm, pickImageDataUri, shareFile } from '../../../src/ui/files';
+import { SmartImage } from '../../../src/ui/SmartImage';
+import { Ionicons } from '@expo/vector-icons';
 
 export default function CharacterEdit() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -43,7 +45,7 @@ export default function CharacterEdit() {
   return (
     <Screen>
       <Stack.Screen options={{ title: isNew ? 'Новый персонаж' : 'Редактирование', headerRight: () => <Row>
-        <IconBtn icon={ch.favorite ? 'star' : 'star-outline'} onPress={() => set('favorite', !ch.favorite)} />
+        <IconBtn icon={ch.favorite ? 'star' : 'star-outline'} color={ch.favorite ? '#FFC83D' : undefined} onPress={() => set('favorite', !ch.favorite)} />
         <IconBtn icon="checkmark" onPress={() => { save(); if (isNew) router.replace(`/character/${ch.id}`); else router.back(); }} />
       </Row> }} />
       <Row style={{ marginBottom: 12 }}>
@@ -53,8 +55,16 @@ export default function CharacterEdit() {
           <Field placeholder="Аватар: URL картинки / GIF (или нажмите на аватар)" value={ch.avatar?.startsWith('data:') ? '' : ch.avatar ?? ''} onChangeText={(v) => set('avatar', v || undefined)} autoCapitalize="none" />
         </View>
       </Row>
+      <Row style={{ marginBottom: 12 }}>
+        <Pressable onPress={async () => { const u = await pickImageDataUri(1600); if (u) set('background', u); }} style={{ width: 84, height: 56, borderRadius: 12, overflow: 'hidden', backgroundColor: c.card2, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center' }}>
+          {ch.background ? <SmartImage uri={ch.background} size={120} style={{ width: '100%', height: '100%' }} /> : <Ionicons name="image-outline" size={20} color={c.dim} />}
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Field placeholder={ch.background?.startsWith('data:') ? 'Фон из галереи · URL заменит его' : 'Фон чата: URL картинки / GIF (или нажмите)'} value={ch.background?.startsWith('data:') ? '' : ch.background ?? ''} onChangeText={(v) => set('background', v || undefined)} autoCapitalize="none" />
+        </View>
+      </Row>
       {!isNew && <Row style={{ marginBottom: 8, flexWrap: 'wrap' }}>
-        <Btn icon="chatbubble-outline" title="Новый чат" onPress={() => { save(); const nc = createChat([ch.id]); router.push(`/chat/${nc.id}`); }} />
+        <Btn icon="chatbubble-outline" title="Новый чат" onPress={() => { save(); startChat([ch.id]); }} />
         <Btn kind="ghost" icon="copy-outline" title="Дубликат" onPress={() => { const d = { ...ch, id: uid(), name: ch.name + ' (копия)', createdAt: Date.now() }; useStore.getState().upsert('characters', d); router.replace(`/character/edit/${d.id}`); }} />
       </Row>}
       {chats.length > 0 && <>

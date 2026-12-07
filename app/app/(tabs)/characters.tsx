@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { startChat } from '../../src/ui/PersonaPicker';
 import { Alert, FlatList, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { useStore } from '../../src/state/store';
@@ -6,7 +7,6 @@ import { Avatar, Btn, Card, Chip, Empty, FadeIn, Field, IconBtn, Row, T, animate
 import { ActionSheet } from '../../src/ui/ActionSheet';
 import { DyingRow, ShatterImage } from '../../src/ui/Shatter';
 import { confirmDelete, duplicateCharacter, exportCharacter } from '../../src/state/characterActions';
-import { createChat } from '../../src/state/engine';
 import type { Character } from '../../src/core/types';
 import { pickFile } from '../../src/ui/files';
 import { autoTranslateCharacter } from '../../src/state/autoTranslate';
@@ -58,7 +58,7 @@ export default function Characters() {
       />
       <ActionSheet visible={!!menu} title={menu?.name} onClose={() => setMenu(null)} actions={menu ? [
         { icon: 'person-outline', label: 'Открыть', onPress: () => router.push(`/character/${menu.id}`) },
-        { icon: 'chatbubble-outline', label: 'Начать чат', onPress: () => { const nc = createChat([menu.id]); router.push(`/chat/${nc.id}`); } },
+        { icon: 'chatbubble-outline', label: 'Начать чат', onPress: () => startChat([menu.id]) },
         { icon: 'create-outline', label: 'Редактировать', onPress: () => router.push(`/character/edit/${menu.id}`) },
         { icon: menu.favorite ? 'star' : 'star-outline', label: menu.favorite ? 'Убрать из избранного' : 'В избранное', color: STAR, onPress: () => useStore.getState().upsert('characters', { ...menu, favorite: !menu.favorite }) },
         { icon: 'copy-outline', label: 'Дублировать', onPress: () => { animateLayout(); duplicateCharacter(menu); } },
