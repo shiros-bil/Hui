@@ -119,7 +119,7 @@ test('prompt: macros, persona, lore, author note depth, pinned, context trimming
   assert.ok(out.droppedMessages > 0);
   assert.ok(all.includes('msg 0 '), 'pinned message kept');
   const an = out.messages.findIndex((m) => m.content.includes('Be dark'));
-  assert.ok(an > out.messages.length - 5);
+  assert.ok(an > out.messages.length - 6) // + default post-history language reminder;
   assert.ok(out.totalTokens <= 2000);
 });
 
@@ -329,7 +329,7 @@ test('attachments: text inline, photos as image parts per format', async () => {
     attachments: [{ id: 'i', kind: 'image', name: 'p.jpg', mime: 'image/jpeg', size: 1 }, { id: 't', kind: 'text', name: 'notes.txt', mime: 'text/plain', size: 3, text: 'HELLO_FILE' }] };
   const chat: any = { id: 'x', characterIds: ['c'], lorebookIds: [], disabledLorebookIds: [], messages: [m], sessionId: 's', authorsNote: '', authorsNoteDepth: 4, chatInstructions: '', summary: '', memory: '', contextDepth: 0 };
   const out = buildPrompt({ chat, characters: [ch], speaker: ch, userName: 'U', preset: defaultPreset(), lorebooks: [], regex: [], maxContext: 8000, maxResponse: 500, charsPerToken: 3.5 } as any);
-  const last = out.messages[out.messages.length - 1];
+  const last = [...out.messages].reverse().find((x) => x.role === 'user')!;
   assert.ok(last.content.includes('HELLO_FILE') && last.imageRefs?.length === 1);
   const msgs = out.messages.map(({ imageRefs, ...x }) => (imageRefs ? { ...x, images: [{ mime: 'image/jpeg', data: 'QUJD' }] } : x));
   const req: any = { messages: msgs, params: DEFAULT_PARAMS, model: 'm', stream: false, kind: 'chat', sessionId: 's' };
