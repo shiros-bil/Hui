@@ -129,6 +129,7 @@ export interface ProviderConfig {
   params: SamplingParams;
   extraBody: string; // JSON merged into request body
   extraHeaders: string; // JSON
+  summaryModel?: string; // model used to compress history (summaries); empty = the chat's model
   // API key lives in secure storage under `key:<id>`
 }
 

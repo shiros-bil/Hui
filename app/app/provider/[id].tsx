@@ -10,7 +10,6 @@ import type { ApiFormat, ProviderConfig } from '../../src/core/types';
 import { safeJson } from '../../src/core/util';
 import { Btn, Dropdown, FadeIn, Field, NumField, Pill, Row, Screen, Section, Segmented, T, Toggle, useTheme } from '../../src/ui/kit';
 import { ProviderLogo } from '../../src/ui/ProviderLogo';
-import { OpenCodePanel } from '../../src/ui/OpenCodePanel';
 import { PROVIDER_BLURB, PROVIDER_ICON } from '../../src/ui/providerIcon';
 import { confirm } from '../../src/ui/files';
 
@@ -28,7 +27,6 @@ export default function ProviderEdit() {
   if (!p) return null;
   const preset = presetOf(p.kind);
   const caps = preset.caps;
-  const isOC = p.kind === 'opencode-go' || p.kind === 'opencode-zen';
   const active = (st.settings.activeProviderId ?? st.providers[0]?.id) === p.id;
   const set = (x: Partial<ProviderConfig>) => st.upsert('providers', { ...p, ...x });
   const setP = (k: keyof ProviderConfig['params'], v: any) => set({ params: { ...p.params, [k]: v } });
@@ -85,10 +83,11 @@ export default function ProviderEdit() {
           <NumField label="Макс. контекст (токены)" value={p.maxContext} step={1024} min={512} max={2000000} onChange={(v) => set({ maxContext: v })} />
           <NumField label="Макс. токенов ответа" value={p.params.maxTokens} step={50} min={16} max={64000} onChange={(v) => setP('maxTokens', v)} />
           <Toggle label="Streaming" hint="Ответ печатается по мере генерации" value={p.stream} onChange={(v) => set({ stream: v })} />
+          <Dropdown label="Модель для сжатия контекста" value={p.summaryModel || ''} searchable items={[{ value: '', label: 'Та же, что в чате' }, ...Array.from(new Set([...(p.model ? [p.model] : []), ...p.models])).map((m) => ({ value: m, label: m }))]} onChange={(m) => set({ summaryModel: m || undefined })} />
+          <T size={12} color={c.dim} style={{ marginTop: -4, marginBottom: 10 }}>Пишет краткое содержание истории, когда чат становится длинным. Подойдёт быстрая и дешёвая модель.</T>
         </Section>
       </FadeIn>
 
-      {isOC && <FadeIn index={3}><Section title="Подписка OpenCode Go и лимиты" icon="flash-outline"><OpenCodePanel prov={p} /></Section></FadeIn>}
 
       <FadeIn index={4}>
         <Section title="Параметры генерации" icon="options-outline" initiallyOpen={false}>

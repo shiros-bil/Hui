@@ -263,14 +263,16 @@ export async function summarize(chatId: string): Promise<string | null> {
   const transcript = c.messages.filter((m) => !m.excluded).map((m) => `${m.name}: ${stripThinking(m.swipes[m.swipeIndex]?.text ?? '')}`).join('\n');
   try {
     const r = await runChat(prov, key, {
-      kind: 'summary', sessionId: c.sessionId, model: c.model || prov.model, stream: false, params: { ...prov.params, maxTokens: 500, temperature: 0.3 },
+      kind: 'summary', sessionId: c.sessionId, model: prov.summaryModel || c.model || prov.model, stream: false, params: { ...prov.params, maxTokens: 2000, temperature: 0.3 },
       messages: [
         { role: 'system', content: 'You are a precise summarizer for a roleplay. Summarize the story so far: key events, relationships, facts, current situation. Keep it under 250 words. Write in the language of the story.' },
         { role: 'user', content: (c.summary ? `Previous summary:\n${c.summary}\n\n` : '') + `Transcript:\n${transcript.slice(-24000)}` },
       ],
     }, appFetch);
+    const text = stripThinking(r.text).trim();
+    if (!text) return 'Модель вернула пустое краткое содержание';
     const cur = liveChat(chatId)!;
-    saveChat({ ...cur, summary: r.text.trim() });
+    saveChat({ ...cur, summary: text });
     return null;
   } catch (e) { return humanError(e); }
 }
