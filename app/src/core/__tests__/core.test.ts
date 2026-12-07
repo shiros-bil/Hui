@@ -272,12 +272,16 @@ test('translate: protects macros, skips Russian, chunks and joins segments', asy
   let calls = 0;
   const f = async (_u: string, init: any) => {
     calls++;
-    const q = decodeURIComponent(String(init.body).slice(2));
-    return { ok: true, json: async () => [[[q.replace('Hello', 'Привет').replace('friend', 'друг'), q]], null, 'en'] };
+    const qs = String(init.body).split('&').map((x) => decodeURIComponent(x.slice(2)));
+    const tr = (q: string) => q.replace('Hello', 'Привет').replace('friend', 'друг');
+    return { ok: true, text: async () => JSON.stringify(qs.map((q) => [tr(q), 'en'])) };
   };
   assert.equal(await translateText('*waves* Hello {{user}}, friend', f), '*waves* Привет {{user}}, друг');
   assert.equal(await translateText('Уже по-русски', f), 'Уже по-русски');
   assert.equal(calls, 1);
+  // captcha page → falls through endpoints and finally keeps the original
+  const blocked = async () => ({ ok: true, text: async () => '<html>sorry</html>' });
+  assert.equal(await translateText('Hello friend', blocked as any).catch(() => 'ERR'), 'ERR');
 });
 
 test('built-in regex scripts', async () => {

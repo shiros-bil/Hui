@@ -58,38 +58,103 @@ export function chunk(text: string, max = 1800): string[] {
   return out;
 }
 
-export async function translateText(text: string, f: FetchFn, target = 'ru'): Promise<string> {
-  if (!text.trim() || looksLike(text, target)) return text;
-  const { text: safe, tokens } = protect(text);
-  let out = '';
-  for (const part of chunk(safe)) {
-    if (!part.trim()) { out += part; continue; }
-    const lead = part.match(/^\s*/)![0], trail = part.match(/\s*$/)![0];
-    const res = await f(`${ENDPOINT}&sl=auto&tl=${target}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: 'q=' + encodeURIComponent(part),
-    });
-    if (!res.ok) throw new Error(`translate HTTP ${res.status}`);
-    const j = await res.json();
-    const t = (j?.[0] ?? []).map((seg: any) => seg?.[0] ?? '').join('');
-    out += lead + t.trim() + trail;
+// Batch endpoint: many `q=` in one POST, answer is [[translation, srcLang], ...]. Far fewer requests than one
+// per string, which keeps Google from rate-limiting the phone's IP (it then answers with a captcha page).
+const BATCH = [
+  'https://translate.googleapis.com/translate_a/t?client=gtx',
+  'https://clients5.google.com/translate_a/t?client=dict-chrome-ex',
+];
+const MAX_BATCH_CHARS = 4500;
+
+async function postBatch(url: string, items: string[], f: FetchFn): Promise<string[]> {
+  const res = await f(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+    body: items.map((q) => 'q=' + encodeURIComponent(q)).join('&'),
+  });
+  if (!res.ok) throw new Error(`translate HTTP ${res.status}`);
+  const raw = await res.text();
+  let j: any;
+  try { j = JSON.parse(raw); } catch { throw new Error('translate: blocked (captcha)'); }
+  const arr: any[] = Array.isArray(j) ? j : [j];
+  const out = arr.map((x) => (typeof x === 'string' ? x : Array.isArray(x) ? (typeof x[0] === 'string' ? x[0] : '') : ''));
+  if (out.length !== items.length) throw new Error('translate: bad answer');
+  return out;
+}
+
+async function postSingle(text: string, f: FetchFn, target: string): Promise<string> {
+  const res = await f(`${ENDPOINT}&sl=auto&tl=${target}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+    body: 'q=' + encodeURIComponent(text),
+  });
+  if (!res.ok) throw new Error(`translate HTTP ${res.status}`);
+  let j: any;
+  try { j = JSON.parse(await res.text()); } catch { throw new Error('translate: blocked (captcha)'); }
+  return (j?.[0] ?? []).map((seg: any) => seg?.[0] ?? '').join('');
+}
+
+/** Translate plain strings (no macro protection) in as few requests as possible. */
+async function rawMany(items: string[], f: FetchFn, target: string): Promise<string[]> {
+  const out: string[] = new Array(items.length);
+  let group: number[] = [], size = 0;
+  const flush = async () => {
+    if (!group.length) return;
+    const qs = group.map((i) => items[i]);
+    let res: string[] | null = null, lastErr: unknown;
+    for (const base of BATCH) {
+      try { res = await postBatch(`${base}&sl=auto&tl=${target}`, qs, f); break; } catch (e) { lastErr = e; }
+    }
+    if (!res) { // last resort: old single endpoint, one by one
+      res = [];
+      for (const q of qs) { try { res.push(await postSingle(q, f, target)); } catch (e) { lastErr = e; res.push(q); } }
+      if (res.every((r, k) => r === qs[k])) throw lastErr ?? new Error('translate failed');
+    }
+    group.forEach((i, k) => { out[i] = res![k] || items[i]; });
+    group = []; size = 0;
+  };
+  for (let i = 0; i < items.length; i++) {
+    if (size + items[i].length > MAX_BATCH_CHARS) await flush();
+    group.push(i); size += items[i].length;
   }
-  return restore(out, tokens);
+  await flush();
+  return out;
+}
+
+/** Translate several texts at once, keeping {{macros}} / <tags> intact. Texts already in `target` pass through. */
+export async function translateMany(texts: string[], f: FetchFn, target = 'ru'): Promise<string[]> {
+  const pieces: string[] = [];
+  const plan: { tokens: string[]; parts: { lead: string; trail: string; idx: number; raw: string }[] }[] = texts.map((text) => {
+    if (!text.trim() || looksLike(text, target)) return { tokens: [], parts: [{ lead: '', trail: '', idx: -1, raw: text }] };
+    const { text: safe, tokens } = protect(text);
+    return {
+      tokens,
+      parts: chunk(safe).map((part) => {
+        if (!part.trim()) return { lead: '', trail: '', idx: -1, raw: part };
+        const lead = part.match(/^\s*/)![0], trail = part.match(/\s*$/)![0];
+        pieces.push(part.trim());
+        return { lead, trail, idx: pieces.length - 1, raw: part };
+      }),
+    };
+  });
+  const done = pieces.length ? await rawMany(pieces, f, target) : [];
+  return plan.map((p, n) => {
+    if (p.parts.length === 1 && p.parts[0].idx === -1 && !p.tokens.length) return texts[n];
+    return restore(p.parts.map((x) => (x.idx < 0 ? x.raw : x.lead + done[x.idx].trim() + x.trail)).join(''), p.tokens);
+  });
+}
+
+export async function translateText(text: string, f: FetchFn, target = 'ru'): Promise<string> {
+  return (await translateMany([text], f, target))[0];
 }
 
 const memo = new Map<string, string>();
-const queue: (() => Promise<void>)[] = [];
-let running = 0;
-function pump() {
-  while (running < 4 && queue.length) {
-    const job = queue.shift()!;
-    running++;
-    job().finally(() => { running--; pump(); });
-  }
-}
+const pending = new Map<string, Promise<string>>();
+let waiting: { text: string; target: string; f: FetchFn; resolve: (s: string) => void }[] = [];
+let timer: ReturnType<typeof setTimeout> | null = null;
+let chain: Promise<void> = Promise.resolve();
 
-/** Cached, concurrency-limited translation for UI lists. Resolves with the original text on failure. */
+/** Cached translation for UI lists: requests made within ~60 ms are sent together. Resolves with the original on failure. */
 export function translateCached(text: string, f: FetchFn, target = 'ru'): Promise<string> {
   if (!text || looksLike(text, target)) return Promise.resolve(text);
   const key = target + '|' + text;
@@ -98,12 +163,26 @@ export function translateCached(text: string, f: FetchFn, target = 'ru'): Promis
   const p = pending.get(key);
   if (p) return p;
   const pr = new Promise<string>((resolve) => {
-    queue.push(async () => {
-      try { const t = await translateText(text, f, target); memo.set(key, t); resolve(t); } catch { resolve(text); } finally { pending.delete(key); }
-    });
-    pump();
+    waiting.push({ text, target, f, resolve });
+    if (!timer) timer = setTimeout(() => {
+      timer = null;
+      const batch = waiting; waiting = [];
+      chain = chain.then(async () => {
+        const byLang = new Map<string, typeof batch>();
+        for (const w of batch) byLang.set(w.target, [...(byLang.get(w.target) ?? []), w]);
+        for (const [lang, ws] of byLang) {
+          let res: string[] | null = null;
+          try { res = await translateMany(ws.map((w) => w.text), ws[0].f, lang); } catch { /* keep originals */ }
+          ws.forEach((w, i) => {
+            const k = lang + '|' + w.text;
+            pending.delete(k);
+            if (res && res[i] !== w.text) memo.set(k, res[i]);
+            w.resolve(res ? res[i] : w.text);
+          });
+        }
+      });
+    }, 60);
   });
   pending.set(key, pr);
   return pr;
 }
-const pending = new Map<string, Promise<string>>();

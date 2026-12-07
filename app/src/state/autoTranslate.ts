@@ -1,7 +1,7 @@
 // Silent background translation of a freshly imported character's greetings and description into Russian.
 // No UI: fields are replaced in place when ready; any failure leaves the original text.
 import type { Character } from '../core/types';
-import { deviceLang, translateText } from '../core/translate';
+import { deviceLang, translateMany } from '../core/translate';
 import { appFetch } from './engine';
 import { getState } from './store';
 
@@ -19,14 +19,12 @@ async function run(id: string) {
   const orig = getState().characters.find((c) => c.id === id);
   if (!orig) return;
   const lang = deviceLang();
+  // One batched request for all fields + alternate greetings.
+  const src = [...FIELDS.map((k) => orig[k]), ...orig.alternateGreetings];
+  const out = await translateMany(src, appFetch, lang);
   const tr: Partial<Character> = {};
-  for (const k of FIELDS) {
-    try { tr[k] = await translateText(orig[k], appFetch, lang); } catch { /* keep original */ }
-  }
-  const greetings: string[] = [];
-  for (const g of orig.alternateGreetings) {
-    try { greetings.push(await translateText(g, appFetch, lang)); } catch { greetings.push(g); }
-  }
+  FIELDS.forEach((k, i) => { tr[k] = out[i]; });
+  const greetings = out.slice(FIELDS.length);
   // Re-read and only replace fields the user has not edited meanwhile.
   const cur = getState().characters.find((c) => c.id === id);
   if (!cur) return;
