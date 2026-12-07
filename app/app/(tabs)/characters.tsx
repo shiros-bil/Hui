@@ -34,11 +34,11 @@ export default function Characters() {
   const list = chars.filter((x) => (!favOnly || x.favorite) && (!tag || x.tags.includes(tag)) && (!folder || x.folder === folder) && (!q || (x.name + ' ' + x.shortDescription + ' ' + x.tags.join(' ')).toLowerCase().includes(q.toLowerCase())));
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <Stack.Screen options={{ headerRight: () => <Row><IconBtn icon="download-outline" onPress={importCharacterFile} /><IconBtn icon="add" onPress={() => router.push('/character/new')} /></Row> }} />
+      <Stack.Screen options={{ headerRight: () => <Row><IconBtn icon="download-outline" onPress={importCharacterFile} /><IconBtn icon="add" onPress={() => router.push('/character/edit/new')} /></Row> }} />
       <FlatList
         data={list}
         keyExtractor={(x) => x.id}
-        contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 140 }}
         ListHeaderComponent={<>
           <Field placeholder="Поиск" value={q} onChangeText={setQ} />
           <Row style={{ flexWrap: 'wrap', gap: 0 }}>
@@ -47,7 +47,7 @@ export default function Characters() {
             {tags.map((t) => <Chip key={t} label={t} active={tag === t} onPress={() => setTag(tag === t ? null : t)} />)}
           </Row>
         </>}
-        ListEmptyComponent={<Empty icon="people-outline" title="Нет персонажей" action={<Row><Btn title="Создать" icon="add" onPress={() => router.push('/character/new')} /><Btn kind="ghost" title="Импорт" icon="download-outline" onPress={importCharacterFile} /></Row>} />}
+        ListEmptyComponent={<Empty icon="people-outline" title="Нет персонажей" action={<Row><Btn title="Создать" icon="add" onPress={() => router.push('/character/edit/new')} /><Btn kind="ghost" title="Импорт" icon="download-outline" onPress={importCharacterFile} /></Row>} />}
         renderItem={({ item, index }) => (
           <FadeIn index={index}><Card onPress={() => router.push(`/character/${item.id}`)}>
             <Row>

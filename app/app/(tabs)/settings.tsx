@@ -5,16 +5,16 @@ import { Pressable, View } from 'react-native';
 import { Avatar, Card, Dropdown, FadeIn, H, Row, Screen, T, useTheme } from '../../src/ui/kit';
 import { useStore } from '../../src/state/store';
 import { presetOf } from '../../src/core/providers';
-import { PROVIDER_ICON } from '../../src/ui/providerIcon';
+import { ProviderLogo } from '../../src/ui/ProviderLogo';
 
 const ITEMS: [string, string, string, keyof typeof Ionicons.glyphMap][] = [
-  ['/providers', 'ИИ-провайдеры', 'OpenAI, OpenRouter, Claude, Gemini, DeepSeek, Mistral, Groq, Together, SiliconFlow, OpenCode Go, свои', 'key-outline'],
+  ['/providers', 'Провайдеры', 'OpenAI, OpenRouter, Claude, Gemini, DeepSeek, Mistral, Groq, Together, SiliconFlow, OpenCode Go, свои', 'key-outline'],
   ['/prompts', 'System Prompt', "Пресеты, Jailbreak, Author's Note, порядок блоков", 'document-text-outline'],
   ['/regex', 'Regex Scripts', 'Обработка сообщений регулярками', 'code-slash-outline'],
-  ['/appearance', 'Внешний вид и чат', 'Тема, размер текста, пузыри, HTML, токенизация, память', 'color-palette-outline'],
-  ['/stats', 'Статистика и история API', 'Запросы, токены, ошибки', 'stats-chart-outline'],
-  ['/backup', 'Резервные копии', 'Экспорт / импорт всех данных', 'archive-outline'],
-  ['/account', 'Аккаунт и синхронизация', 'Необязательно — всё работает локально', 'cloud-outline'],
+  ['/appearance', 'Внешний вид', 'Тема, размер текста, пузыри, HTML, токенизация, память', 'color-palette-outline'],
+  ['/stats', 'Статистика', 'Запросы, токены, ошибки', 'stats-chart-outline'],
+  ['/backup', 'Бэкап', 'Экспорт / импорт всех данных', 'archive-outline'],
+  ['/account', 'Аккаунт', 'Необязательно — всё работает локально', 'cloud-outline'],
 ];
 
 export default function Settings() {
@@ -44,7 +44,7 @@ export default function Settings() {
         {st.providers.length ? (
           <Dropdown
           value={activeProv}
-          items={st.providers.map((p) => ({ value: p.id, label: p.name, sub: `${presetOf(p.kind).label} · ${p.model || 'модель не выбрана'}`, icon: PROVIDER_ICON(p.kind) }))}
+          items={st.providers.map((p) => ({ value: p.id, label: p.name, sub: `${presetOf(p.kind).label} · ${p.model || 'модель не выбрана'}`, left: <ProviderLogo kind={p.kind} size={20} color={c.text} /> }))}
           onChange={(v) => st.setSettings({ activeProviderId: v })}
           placeholder="Не подключено"
         />
@@ -55,21 +55,17 @@ export default function Settings() {
         )}
       </FadeIn>
 
-      <View style={{ height: 8 }} />
-      {ITEMS.map(([href, title, sub, icon], i) => (
-        <FadeIn key={href} index={i + 2}>
-          <Card onPress={() => router.push(href as any)}>
-            <Row>
-              <View style={{ width: 36, height: 36, borderRadius: 11, backgroundColor: c.card2, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={icon} size={19} color={c.text} /></View>
-              <View style={{ flex: 1 }}>
-                <T bold>{title}{href === '/providers' ? ` (${st.providers.length})` : ''}</T>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={c.dim} />
-            </Row>
-          </Card>
-        </FadeIn>
-      ))}
-      <T color={c.dim} size={11} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.3.1</T>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 }}>
+        {ITEMS.map(([href, title, , icon], i) => (
+          <FadeIn key={href} index={i + 2} style={{ width: '48%' } as any}>
+            <Card onPress={() => router.push(href as any)} style={{ padding: 16, borderRadius: 20, minHeight: 96, justifyContent: 'space-between' }}>
+              <Ionicons name={icon} size={24} color={c.text} />
+              <T bold size={14} numberOfLines={2} style={{ marginTop: 10 }}>{title}{href === '/providers' ? ` · ${st.providers.length}` : ''}</T>
+            </Card>
+          </FadeIn>
+        ))}
+      </View>
+      <T color={c.dim} size={11} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.4.0</T>
     </Screen>
   );
 }

@@ -46,7 +46,7 @@ export function TabBar({ state, descriptors, navigation }: any) {
   const { c } = useTheme();
   const ins = useSafeAreaInsets();
   return (
-    <View style={{ position: 'absolute', left: 12, right: 12, bottom: Math.max(ins.bottom, 10) + 4 }} pointerEvents="box-none">
+    <View style={{ position: 'absolute', left: 12, right: 12, bottom: Math.max(ins.bottom, 10) + 22 }} pointerEvents="box-none">
       <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderColor: c.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 28, paddingHorizontal: 6, height: 60, shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 14 }}>
         {state.routes.map((route: any, i: number) => {
           const focused = state.index === i;
@@ -67,4 +67,4 @@ export function TabBar({ state, descriptors, navigation }: any) {
 }
 
 /** Bottom padding screens need so content isn't hidden under the floating bar. */
-export const TAB_BAR_SPACE = 92;
+export const TAB_BAR_SPACE = 112;

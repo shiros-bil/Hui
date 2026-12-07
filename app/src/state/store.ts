@@ -5,6 +5,15 @@ import { loadAll, put, remove, clearColl } from '../core/db';
 import { defaultPreset } from '../core/prompt';
 import { sessionId, uid } from '../core/util';
 
+/** Built-in regex scripts installed on first launch (user can edit/delete them). */
+export function builtinRegex(): RegexScript[] {
+  return [
+    { id: uid(), name: 'Убрать размышления модели', pattern: '<(think|thinking|reasoning)>[\\s\\S]*?</\\1>\\s*', flags: 'gi', replace: '', enabled: true, applyTo: { user: false, ai: true, display: false, prompt: false } },
+    { id: uid(), name: 'Обрезать недописанное предложение', pattern: '([.!?…*"»)~])[^.!?…*"»)~]*$', flags: '', replace: '$1', enabled: true, applyTo: { user: false, ai: true, display: false, prompt: false } },
+    { id: uid(), name: 'Убрать лишние пустые строки', pattern: '\\n{3,}', flags: 'g', replace: '\\n\\n', enabled: true, applyTo: { user: true, ai: true, display: true, prompt: false } },
+  ];
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark', fontScale: 1, bubbleStyle: 'bubbles', showAvatars: true, allowHtml: true, userName: 'User',
   charsPerToken: 3.5, summarizeEvery: 0, autoTrim: true, chubNsfw: false, serverUrl: '', opencodeUsageUrl: '', promptCache: true,
@@ -41,12 +50,18 @@ export const useStore = create<State>((set, get) => ({
       const p: Persona = { id: uid(), name: 'User', description: '', appearance: '', personality: '', biography: '', age: '', speakingStyle: '', extra: '', isDefault: true };
       put('personas', p.id, p); personas = [p];
     }
+    let regex = loadAll<RegexScript>('regex');
+    if (!settings.regexSeeded) {
+      for (const r of builtinRegex()) { put('regex', r.id, r); regex.push(r); }
+      settings.regexSeeded = true;
+      put('settings', 'main', settings);
+    }
     const chats = loadAll<Chat>('chats').map((c) => (c.sessionId ? c : { ...c, sessionId: sessionId() }));
     set({
       ready: true, settings, presets, personas, chats,
       characters: loadAll<Character>('characters').sort((a, b) => b.updatedAt - a.updatedAt),
       lorebooks: loadAll<Lorebook>('lorebooks'), providers: loadAll<ProviderConfig>('providers'),
-      regex: loadAll<RegexScript>('regex'), usage: loadAll<UsageRecord & { id: string }>('usage').sort((a, b) => b.at - a.at).slice(0, 500),
+      regex, usage: loadAll<UsageRecord & { id: string }>('usage').sort((a, b) => b.at - a.at).slice(0, 500),
     });
   },
   upsert(coll, item) {

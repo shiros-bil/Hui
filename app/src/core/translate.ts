@@ -55,3 +55,32 @@ export async function translateText(text: string, f: FetchFn, target = 'ru'): Pr
   }
   return restore(out, tokens);
 }
+
+const memo = new Map<string, string>();
+const queue: (() => Promise<void>)[] = [];
+let running = 0;
+function pump() {
+  while (running < 4 && queue.length) {
+    const job = queue.shift()!;
+    running++;
+    job().finally(() => { running--; pump(); });
+  }
+}
+
+/** Cached, concurrency-limited translation for UI lists. Resolves with the original text on failure. */
+export function translateCached(text: string, f: FetchFn): Promise<string> {
+  if (!text || isMostlyCyrillic(text)) return Promise.resolve(text);
+  const hit = memo.get(text);
+  if (hit !== undefined) return Promise.resolve(hit);
+  const p = pending.get(text);
+  if (p) return p;
+  const pr = new Promise<string>((resolve) => {
+    queue.push(async () => {
+      try { const t = await translateText(text, f); memo.set(text, t); resolve(t); } catch { resolve(text); } finally { pending.delete(text); }
+    });
+    pump();
+  });
+  pending.set(text, pr);
+  return pr;
+}
+const pending = new Map<string, Promise<string>>();

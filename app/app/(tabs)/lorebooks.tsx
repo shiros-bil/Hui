@@ -20,7 +20,7 @@ export default function Lorebooks() {
   const { c } = useTheme();
   const books = useStore((s) => s.lorebooks);
   const upsert = useStore((s) => s.upsert);
-  const create = () => { const b = newLorebook(); upsert('lorebooks', b); router.push(`/lorebook/${b.id}`); };
+  const create = () => { const b = newLorebook(); upsert('lorebooks', b); router.push(`/lorebook/edit/${b.id}`); };
   return (
     <Screen>
       <Stack.Screen options={{ headerRight: () => <Row><IconBtn icon="download-outline" onPress={importLorebookFile} /><IconBtn icon="add" onPress={create} /></Row> }} />

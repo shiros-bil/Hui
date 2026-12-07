@@ -7,7 +7,7 @@ import { DEFAULT_PARAMS } from '../../src/core/providers';
 import type { Chat, SamplingParams } from '../../src/core/types';
 import { Btn, Card, Chip, Dropdown, Field, H, NumField, Row, Screen, T, Toggle, useTheme } from '../../src/ui/kit';
 import { presetOf } from '../../src/core/providers';
-import { PROVIDER_ICON } from '../../src/ui/providerIcon';
+import { ProviderLogo } from '../../src/ui/ProviderLogo';
 import { confirm, shareFile } from '../../src/ui/files';
 import { sessionId } from '../../src/core/util';
 
@@ -33,7 +33,7 @@ export default function ChatSettings() {
       <Dropdown value={chat.personaId} items={st.personas.map((p) => ({ value: p.id, label: p.name, sub: p.description, avatar: p.avatar ?? '' }))} onChange={(v) => set({ personaId: v })} />
 
       <H>Модель и API</H>
-      <Dropdown label="Провайдер" value={prov?.id} items={st.providers.map((p) => ({ value: p.id, label: p.name, sub: presetOf(p.kind).label, icon: PROVIDER_ICON(p.kind) }))} onChange={(v) => set({ providerId: v, model: undefined })} placeholder="Нет провайдеров" />
+      <Dropdown label="Провайдер" value={prov?.id} items={st.providers.map((p) => ({ value: p.id, label: p.name, sub: presetOf(p.kind).label, left: <ProviderLogo kind={p.kind} size={20} color={c.text} /> }))} onChange={(v) => set({ providerId: v, model: undefined })} placeholder="Нет провайдеров" />
       {prov && <>
         <Dropdown label="Модель" searchable value={chat.model || prov.model} items={Array.from(new Set([prov.model, ...prov.models].filter(Boolean))).map((m) => ({ value: m, label: m, sub: m === prov.model ? 'по умолчанию у провайдера' : undefined }))} onChange={(m) => set({ model: m === prov.model ? undefined : m })} placeholder="Сначала загрузите модели в настройках провайдера" />
       </>}

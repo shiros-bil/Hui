@@ -212,4 +212,5 @@ export interface AppSettings {
   serverUrl: string;
   opencodeUsageUrl: string;
   promptCache: boolean;
+  regexSeeded?: boolean;
 }

@@ -20,7 +20,7 @@ export function Screen({ children, scroll = true, pad = true, style }: { childre
   const ins = useSafeAreaInsets();
   if (!scroll) return <View style={[{ flex: 1, backgroundColor: c.bg }, pad && { padding: 16 }, style]}>{children}</View>;
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={[pad && { padding: 16, paddingBottom: 110 + ins.bottom }, style]} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={[pad && { padding: 16, paddingBottom: 130 + ins.bottom }, style]} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   );
@@ -197,7 +197,7 @@ export function FadeIn({ children, index = 0, style }: { children: React.ReactNo
 }
 
 // ---------- Dropdown ----------
-export interface DropItem<V extends string> { value: V; label: string; sub?: string; icon?: keyof typeof Ionicons.glyphMap; avatar?: string }
+export interface DropItem<V extends string> { value: V; label: string; sub?: string; icon?: keyof typeof Ionicons.glyphMap; avatar?: string; left?: React.ReactNode }
 
 export function Dropdown<V extends string>({ label, value, items, onChange, placeholder = 'Выбрать…', searchable, footer }: { label?: string; value?: V; items: DropItem<V>[]; onChange: (v: V) => void; placeholder?: string; searchable?: boolean; footer?: React.ReactNode }) {
   const { c, fs } = useTheme();
@@ -210,7 +210,7 @@ export function Dropdown<V extends string>({ label, value, items, onChange, plac
     <View style={{ marginBottom: 12 }}>
       {label ? <T size={13} color={c.sub} style={{ marginBottom: 6 }}>{label}</T> : null}
       <Pressable onPress={() => setOpen(true)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, opacity: pressed ? 0.7 : 1 })}>
-        {cur?.icon ? <Ionicons name={cur.icon} size={18} color={c.text} /> : null}
+        {cur?.left ?? (cur?.icon ? <Ionicons name={cur.icon} size={18} color={c.text} /> : null)}
         <View style={{ flex: 1 }}>
           <Text numberOfLines={1} style={{ color: cur ? c.text : c.dim, fontSize: fs(15) }}>{cur?.label ?? placeholder}</Text>
           {cur?.sub ? <Text numberOfLines={1} style={{ color: c.dim, fontSize: fs(12) }}>{cur.sub}</Text> : null}
@@ -227,7 +227,7 @@ export function Dropdown<V extends string>({ label, value, items, onChange, plac
               {list.map((i, n) => (
                 <FadeIn key={i.value} index={n}>
                   <Pressable onPress={() => { setOpen(false); setQ(''); onChange(i.value); }} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: pressed ? c.card2 : 'transparent' })}>
-                    {i.avatar !== undefined ? <Avatar uri={i.avatar || undefined} name={i.label} size={34} /> : i.icon ? <Ionicons name={i.icon} size={20} color={c.text} /> : null}
+                    {i.left ? i.left : i.avatar !== undefined ? <Avatar uri={i.avatar || undefined} name={i.label} size={34} /> : i.icon ? <Ionicons name={i.icon} size={20} color={c.text} /> : null}
                     <View style={{ flex: 1 }}>
                       <T numberOfLines={1}>{i.label}</T>
                       {i.sub ? <T size={12} color={c.dim} numberOfLines={1}>{i.sub}</T> : null}

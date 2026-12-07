@@ -23,7 +23,7 @@ export default function Home() {
         </Card>
       )}
       <Row style={{ marginTop: 16, flexWrap: 'wrap' }}>
-        <Btn small icon="add" title="Персонаж" onPress={() => router.push('/character/new')} />
+        <Btn small icon="add" title="Персонаж" onPress={() => router.push('/character/edit/new')} />
         <Btn small kind="ghost" icon="download-outline" title="Импорт" onPress={() => router.push('/characters')} />
         <Btn small kind="ghost" icon="compass-outline" title="Chub" onPress={() => router.push('/chub')} />
         <Btn small kind="ghost" icon="flash-outline" title="Провайдеры" onPress={() => router.push('/providers')} />

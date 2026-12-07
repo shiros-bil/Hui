@@ -7,7 +7,8 @@ import { secrets } from '../src/core/db';
 import { newProvider, PRESETS, presetOf } from '../src/core/providers';
 import type { ProviderKind } from '../src/core/types';
 import { Card, FadeIn, H, Pill, Row, Screen, T, useTheme } from '../src/ui/kit';
-import { PROVIDER_BLURB, PROVIDER_ICON } from '../src/ui/providerIcon';
+import { PROVIDER_BLURB } from '../src/ui/providerIcon';
+import { ProviderLogo } from '../src/ui/ProviderLogo';
 
 export default function Providers() {
   const { c } = useTheme();
@@ -39,7 +40,7 @@ export default function Providers() {
             <Card onPress={() => router.push(`/provider/${p.id}`)} onLongPress={() => st.setSettings({ activeProviderId: p.id })} style={on ? { borderColor: c.text, borderWidth: 1 } : undefined}>
               <Row style={{ gap: 12 }}>
                 <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: on ? c.accent : c.card2, alignItems: 'center', justifyContent: 'center' }}>
-                  <Ionicons name={PROVIDER_ICON(p.kind)} size={22} color={on ? c.onAccent : c.text} />
+                  <ProviderLogo kind={p.kind} size={24} color={on ? c.onAccent : c.text} />
                 </View>
                 <View style={{ flex: 1, gap: 2 }}>
                   <T bold numberOfLines={1}>{p.name}</T>
@@ -63,7 +64,7 @@ export default function Providers() {
           <FadeIn key={p.kind} index={i} style={{ width: '48%' }}>
             <Pressable onPress={() => add(p.kind)} style={({ pressed }) => ({ backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 18, padding: 14, minHeight: 108, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
               <View style={{ width: 36, height: 36, borderRadius: 11, backgroundColor: c.card2, alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
-                <Ionicons name={PROVIDER_ICON(p.kind)} size={18} color={c.text} />
+                <ProviderLogo kind={p.kind} size={20} color={c.text} />
               </View>
               <T bold size={14} numberOfLines={1}>{p.label}</T>
               <T size={11} color={c.sub} numberOfLines={2}>{PROVIDER_BLURB[p.kind]}</T>

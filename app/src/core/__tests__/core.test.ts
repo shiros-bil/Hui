@@ -279,3 +279,15 @@ test('translate: protects macros, skips Russian, chunks and joins segments', asy
   assert.equal(await translateText('Уже по-русски', f), 'Уже по-русски');
   assert.equal(calls, 1);
 });
+
+test('built-in regex scripts', async () => {
+  const re = [
+    { pattern: '<(think|thinking|reasoning)>[\\s\\S]*?</\\1>\\s*', flags: 'gi', replace: '' },
+    { pattern: '([.!?…*"»”)~])[^.!?…*"»”)~]*$', flags: '', replace: '$1' },
+    { pattern: '\\n{3,}', flags: 'g', replace: '\\n\\n' },
+  ].map((r, i) => ({ id: String(i), name: '', enabled: true, applyTo: { user: false, ai: true, display: false, prompt: false }, ...r }));
+  const { applyRegex } = await import('../prompt');
+  assert.equal(applyRegex('<think>plan\nstuff</think>\n*Она улыбается.* "Привет!" Она пошла к', re, 'ai', false), '*Она улыбается.* "Привет!"');
+  assert.equal(applyRegex('Всё хорошо.', re, 'ai', false), 'Всё хорошо.');
+  assert.equal(applyRegex('без точки вообще', re, 'ai', false), 'без точки вообще');
+});

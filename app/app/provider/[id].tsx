@@ -9,6 +9,7 @@ import { humanError, listModels, presetOf, testConnection } from '../../src/core
 import type { ApiFormat, ProviderConfig } from '../../src/core/types';
 import { safeJson } from '../../src/core/util';
 import { Btn, Dropdown, FadeIn, Field, NumField, Pill, Row, Screen, Section, Segmented, T, Toggle, useTheme } from '../../src/ui/kit';
+import { ProviderLogo } from '../../src/ui/ProviderLogo';
 import { OpenCodePanel } from '../../src/ui/OpenCodePanel';
 import { PROVIDER_BLURB, PROVIDER_ICON } from '../../src/ui/providerIcon';
 import { confirm } from '../../src/ui/files';
@@ -43,7 +44,7 @@ export default function ProviderEdit() {
       <FadeIn>
         <View style={{ alignItems: 'center', paddingVertical: 8, marginBottom: 12 }}>
           <View style={{ width: 72, height: 72, borderRadius: 22, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
-            <Ionicons name={PROVIDER_ICON(p.kind)} size={34} color={c.onAccent} />
+            <ProviderLogo kind={p.kind} size={36} color={c.onAccent} />
           </View>
           <T size={22} bold>{p.name}</T>
           <T size={13} color={c.sub}>{preset.label} · {PROVIDER_BLURB[p.kind]}</T>

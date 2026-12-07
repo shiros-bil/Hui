@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { appFetch } from '../../src/state/engine';
 import { autoTranslateCharacter } from '../../src/state/autoTranslate';
+import { translateCached } from '../../src/core/translate';
 import { chubImportCharacter, chubImportLorebook, chubSearch, fetchAsDataUri, type ChubNode, type ChubSort } from '../../src/core/chub';
 import { Btn, Card, Chip, Empty, Field, Row, Segmented, T, useTheme } from '../../src/ui/kit';
 import { importCharacterFile } from './characters';
@@ -25,6 +26,17 @@ export default function Chub() {
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<ChubNode | null>(null);
   const [importing, setImporting] = useState(false);
+  const [tr, setTr] = useState<Record<string, string>>({});
+  const t = (s: string) => tr[s] ?? s;
+  // Silently translate catalog names/taglines (and the opened card's description) to Russian.
+  useEffect(() => {
+    let alive = true;
+    const texts = new Set<string>();
+    for (const n of items) { if (n.name) texts.add(n.name); if (n.tagline) texts.add(n.tagline); }
+    if (open?.description) texts.add(open.description);
+    for (const x of texts) if (!(x in tr)) translateCached(x, appFetch).then((v) => { if (alive && v !== x) setTr((p) => ({ ...p, [x]: v })); });
+    return () => { alive = false; };
+  }, [items, open]); // eslint-disable-line
 
   const load = useCallback(async (p: number) => {
     setLoading(true); setErr('');
@@ -65,7 +77,7 @@ export default function Chub() {
         keyExtractor={(x) => String(x.id ?? x.fullPath)}
         numColumns={2}
         columnWrapperStyle={{ gap: 10 }}
-        contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 140 }}
         onEndReached={() => !loading && items.length >= page * 24 && load(page + 1)}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={<>
@@ -81,8 +93,8 @@ export default function Chub() {
           <Card onPress={() => setOpen(item)} style={{ flex: 1, padding: 0, overflow: 'hidden' }}>
             <Image source={{ uri: item.avatar }} style={{ width: '100%', aspectRatio: 0.8, backgroundColor: c.card2 }} />
             <View style={{ padding: 10 }}>
-              <T bold numberOfLines={1}>{item.name}</T>
-              <T color={c.sub} size={12} numberOfLines={2}>{item.tagline}</T>
+              <T bold numberOfLines={1}>{t(item.name)}</T>
+              <T color={c.sub} size={12} numberOfLines={2}>{t(item.tagline)}</T>
               <T color={c.dim} size={11}>★ {item.starCount} · ⬇ {item.downloads}</T>
             </View>
           </Card>
@@ -92,11 +104,10 @@ export default function Chub() {
         {open && (
           <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>
             <Image source={{ uri: open.avatar }} style={{ width: '100%', aspectRatio: 1, borderRadius: 16, backgroundColor: c.card2 }} />
-            <T size={22} bold style={{ marginTop: 12 }}>{open.name}</T>
-            <T color={c.sub}>{open.fullPath}</T>
+            <T size={22} bold style={{ marginTop: 12 }}>{t(open.name)}</T>
             <Row style={{ flexWrap: 'wrap', gap: 0, marginTop: 8 }}>{open.topics.map((t) => <Chip key={t} label={t} />)}</Row>
-            <T style={{ marginTop: 8 }}>{open.tagline}</T>
-            <T color={c.sub} size={13} style={{ marginTop: 8 }} selectable>{open.description}</T>
+            <T style={{ marginTop: 8 }}>{t(open.tagline)}</T>
+            <T color={c.sub} size={13} style={{ marginTop: 8 }} selectable>{t(open.description)}</T>
             <Row style={{ marginTop: 16 }}>
               <Btn title={kind === 'characters' ? 'Импортировать персонажа' : 'Импортировать лорбук'} icon="download-outline" loading={importing} onPress={() => doImport(open)} style={{ flex: 1 }} />
               <Btn kind="ghost" title="Закрыть" onPress={() => setOpen(null)} />
