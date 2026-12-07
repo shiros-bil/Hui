@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useStore } from '../../src/state/store';
@@ -19,13 +19,18 @@ export default function CharacterEdit() {
   const chats = useMemo(() => allChats.filter((x) => x.characterIds.includes(id!)), [allChats, id]);
   const [ch, setCh] = useState<Character>(() => existing ?? blankCharacter());
   const [tab, setTab] = useState<'main' | 'adv'>('main');
-  useEffect(() => { if (existing && existing.id !== ch.id) setCh(existing); }, [existing]); // eslint-disable-line
-  const set = <K extends keyof Character>(k: K, v: Character[K]) => setCh((p) => ({ ...p, [k]: v }));
-  const save = () => { useStore.getState().upsert('characters', ch); return ch; };
+  const dirty = useRef(false);
+  // Pick up background updates (e.g. auto-translation) unless the user is editing.
+  useEffect(() => { if (existing && (existing.id !== ch.id || !dirty.current)) setCh(existing); }, [existing]); // eslint-disable-line
+  const set = <K extends keyof Character>(k: K, v: Character[K]) => { dirty.current = true; setCh((p) => ({ ...p, [k]: v })); };
+  const save = () => { useStore.getState().upsert('characters', ch); dirty.current = false; return ch; };
   const isNew = !existing;
 
   // autosave on leave for existing chars
-  useEffect(() => () => { if (useStore.getState().characters.some((x) => x.id === ch.id)) useStore.getState().upsert('characters', ch); }, [ch]);
+  const latest = useRef(ch);
+  latest.current = ch;
+  // Autosave user edits on leave.
+  useEffect(() => () => { const c = latest.current; if (dirty.current && useStore.getState().characters.some((x) => x.id === c.id)) useStore.getState().upsert('characters', c); }, []);
 
   const exportCard = (fmt: 'png' | 'v2' | 'v3') => {
     const name = ch.name || 'character';

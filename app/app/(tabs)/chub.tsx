@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, FlatList, Image, Modal, ScrollView, View } fr
 import { router } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { appFetch } from '../../src/state/engine';
+import { autoTranslateCharacter } from '../../src/state/autoTranslate';
 import { chubImportCharacter, chubImportLorebook, chubSearch, fetchAsDataUri, type ChubNode, type ChubSort } from '../../src/core/chub';
 import { Btn, Card, Chip, Empty, Field, Row, Segmented, T, useTheme } from '../../src/ui/kit';
 import { importCharacterFile } from './characters';
@@ -44,6 +45,7 @@ export default function Chub() {
         const ch = await chubImportCharacter(n, appFetch);
         if (ch.avatar && !ch.avatar.startsWith('data:')) ch.avatar = (await fetchAsDataUri(ch.avatar, appFetch)) ?? ch.avatar;
         st.upsert('characters', ch);
+        autoTranslateCharacter(ch.id);
         setOpen(null);
         router.push(`/character/${ch.id}`);
       } else {

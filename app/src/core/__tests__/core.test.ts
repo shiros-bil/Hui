@@ -262,3 +262,20 @@ test('prompt cache: request prefix is byte-identical between turns (lore + memor
   assert.ok(!JSON.stringify(an.system).includes('Dragons are real'));
   assert.equal(an.system[0].cache_control.type, 'ephemeral');
 });
+
+test('translate: protects macros, skips Russian, chunks and joins segments', async () => {
+  const { translateText, isMostlyCyrillic, protect, restore } = await import('../translate');
+  assert.ok(isMostlyCyrillic('Привет, как дела?'));
+  assert.ok(!isMostlyCyrillic('Hello there'));
+  const p = protect('Hi {{user}}, I am {{char}}. <START>');
+  assert.equal(restore(p.text.replace('[[0]]', '[ [0] ]'), p.tokens), 'Hi {{user}}, I am {{char}}. <START>');
+  let calls = 0;
+  const f = async (_u: string, init: any) => {
+    calls++;
+    const q = decodeURIComponent(String(init.body).slice(2));
+    return { ok: true, json: async () => [[[q.replace('Hello', 'Привет').replace('friend', 'друг'), q]], null, 'en'] };
+  };
+  assert.equal(await translateText('*waves* Hello {{user}}, friend', f), '*waves* Привет {{user}}, друг');
+  assert.equal(await translateText('Уже по-русски', f), 'Уже по-русски');
+  assert.equal(calls, 1);
+});
