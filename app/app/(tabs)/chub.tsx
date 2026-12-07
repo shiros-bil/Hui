@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Modal, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -61,15 +61,22 @@ export default function Chub() {
     return () => { alive = false; };
   }, [items, open, s.autoTranslate]); // eslint-disable-line
 
+  const reqId = useRef(0);
+  const cache = useRef(new Map<string, ChubNode[]>());
+  const qkey = (k: string) => [k, sort, s.chubNsfw, search, tags].join('|');
   const load = useCallback(async (p: number) => {
+    const my = ++reqId.current;
+    const key = qkey(kind);
+    if (p === 1) { setPage(1); setItems(cache.current.get(key) ?? []); } // switch instantly: cached results or an empty list + spinner
     setLoading(true); setErr('');
     try {
       const res = await chubSearch({ search, tags, excludeTags: '', sort, page: p, perPage: 24, nsfw: s.chubNsfw, kind }, appFetch);
-      setItems((prev) => (p === 1 ? res : [...prev, ...res]));
+      if (my !== reqId.current) return; // a newer search started: drop this stale answer
+      setItems((prev) => { const next = p === 1 ? res : [...prev, ...res]; if (p === 1) cache.current.set(key, res); return next; });
       setPage(p);
-    } catch (e: any) { setErr(e.message ?? String(e)); }
-    setLoading(false);
-  }, [search, tags, sort, kind, s.chubNsfw]);
+    } catch (e: any) { if (my === reqId.current) setErr(e.message ?? String(e)); }
+    if (my === reqId.current) setLoading(false);
+  }, [search, tags, sort, kind, s.chubNsfw]); // eslint-disable-line
   useEffect(() => { load(1); }, [sort, kind, s.chubNsfw]); // eslint-disable-line
 
   const doImport = async (n: ChubNode) => {
