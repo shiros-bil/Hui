@@ -213,4 +213,6 @@ export interface AppSettings {
   opencodeUsageUrl: string;
   promptCache: boolean;
   regexSeeded?: boolean;
+  autoTranslate: boolean; // Google Translate of imported cards / Chub catalog into the phone language
+  showThinking: boolean; // show model reasoning (<think>) collapsed in chat
 }

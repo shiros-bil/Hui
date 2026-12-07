@@ -1,6 +1,7 @@
 import React from 'react';
 import { Stack } from 'expo-router';
 import { useStore } from '../src/state/store';
+import { deviceLang } from '../src/core/translate';
 import { Field, H, NumField, Screen, Segmented, T, Toggle, useTheme } from '../src/ui/kit';
 
 export default function Appearance() {
@@ -19,6 +20,9 @@ export default function Appearance() {
       <Segmented value={s.bubbleStyle} onChange={(v) => set({ bubbleStyle: v })} options={[{ value: 'bubbles', label: 'Пузыри' }, { value: 'flat', label: 'Плоский' }]} />
       <Toggle label="Показывать аватары" value={s.showAvatars} onChange={(v) => set({ showAvatars: v })} />
       <Toggle label="Разрешить HTML/CSS в сообщениях" hint="Всегда санитизируется: скрипты, обработчики событий, iframe и внешние запросы запрещены" value={s.allowHtml} onChange={(v) => set({ allowHtml: v })} />
+      <Toggle label="Показывать мысли модели" hint="Размышления моделей с reasoning (DeepSeek R1, Claude, Gemini и др.) — свёрнутым блоком над ответом. Модели они обратно не отправляются." value={s.showThinking} onChange={(v) => set({ showThinking: v })} />
+      <H>Перевод</H>
+      <Toggle label="Автоперевод через Google" hint={`Описание и приветствия импортированных персонажей и каталог Chub переводятся на язык телефона (${deviceLang().toUpperCase()}).`} value={s.autoTranslate} onChange={(v) => set({ autoTranslate: v })} />
       <Field label="Имя пользователя по умолчанию" value={s.userName} onChangeText={(v) => set({ userName: v })} />
       <H>Токенизация и память</H>
       <NumField label="Символов на токен (оценка)" value={s.charsPerToken} step={0.1} min={1} max={8} onChange={(v) => set({ charsPerToken: v })} hint="≈4 для английского, ≈2.5–3.5 для русского. Точные значения берутся из ответа API, если он их сообщает." />

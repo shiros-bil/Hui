@@ -2,7 +2,7 @@
 import { fetch as expoFetch } from 'expo/fetch';
 import type { Character, Chat, Message, ProviderConfig, SamplingParams } from '../core/types';
 import { secrets } from '../core/db';
-import { buildPrompt, pickSpeaker, applyRegex, type BuildOutput } from '../core/prompt';
+import { buildPrompt, pickSpeaker, applyRegex, stripThinking, type BuildOutput } from '../core/prompt';
 import { DEFAULT_PARAMS, humanError, runChat, type FetchFn } from '../core/providers';
 import { applyMacros, sessionId, uid } from '../core/util';
 import { getState } from './store';
@@ -232,7 +232,7 @@ export async function summarize(chatId: string): Promise<string | null> {
   const prov = chatProvider(c);
   if (!prov) return 'Нет API';
   const key = await getKey(prov.id);
-  const transcript = c.messages.filter((m) => !m.excluded).map((m) => `${m.name}: ${m.swipes[m.swipeIndex]?.text ?? ''}`).join('\n');
+  const transcript = c.messages.filter((m) => !m.excluded).map((m) => `${m.name}: ${stripThinking(m.swipes[m.swipeIndex]?.text ?? '')}`).join('\n');
   try {
     const r = await runChat(prov, key, {
       kind: 'summary', sessionId: c.sessionId, model: c.model || prov.model, stream: false, params: { ...prov.params, maxTokens: 500, temperature: 0.3 },

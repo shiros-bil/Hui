@@ -32,6 +32,10 @@ html,body{margin:0;padding:0;background:${c.bg};color:${c.text};font:${fs}px/1.5
 .c code{font-family:ui-monospace,Menlo,monospace;font-size:.9em;background:${c.card2};padding:1px 4px;border-radius:5px}
 .c pre code{background:none;padding:0}
 .c blockquote{margin:.4em 0;padding:.1em .8em;border-left:3px solid ${c.dim};color:${c.sub}}
+.c details.think{margin:0 0 .6em;border:1px solid ${c.border};border-radius:14px;padding:.35em .8em;color:${c.sub};font-size:.9em;background:${c.card2}}
+.c details.think>summary{cursor:pointer;font-weight:600;color:${c.dim};list-style:none}
+.c details.think>summary::before{content:"◆ ";font-size:.8em}
+.c details.think[open]>summary{margin-bottom:.4em}
 .c table{border-collapse:collapse;display:block;overflow:auto;max-width:100%}
 .c th,.c td{border:1px solid ${c.border};padding:4px 8px}
 .c hr{border:none;border-top:1px solid ${c.border}}

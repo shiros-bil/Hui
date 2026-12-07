@@ -188,20 +188,29 @@ const openaiAdapter: Adapter = {
     const h = headersToObj(res.headers);
     if (!req.stream) {
       const j = await res.json();
-      const text = j.choices?.[0]?.message?.content ?? j.choices?.[0]?.text ?? '';
+      const msg = j.choices?.[0]?.message;
+      const rs = msg?.reasoning_content ?? msg?.reasoning ?? '';
+      const body = msg?.content ?? j.choices?.[0]?.text ?? '';
+      const text = rs && !/<think/i.test(body) ? `<think>${rs}</think>\n\n${body}` : body;
       return { text, promptTokens: j.usage?.prompt_tokens, completionTokens: j.usage?.completion_tokens, cachedTokens: cachedFromUsage(j.usage), headers: h, finishReason: j.choices?.[0]?.finish_reason };
     }
     let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined, cached: number | undefined;
+    let thinking = false; // reasoning deltas (DeepSeek reasoning_content / OpenRouter reasoning) are wrapped in <think>
     for await (const data of sseEvents(res)) {
       if (data === '[DONE]') break;
       const j = safeJson<any>(data, null);
       if (!j) continue;
       if (j.error) throw new ApiError(500, j.error.message ?? String(j.error), 'other');
-      const d = j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.text ?? '';
+      const dl = j.choices?.[0]?.delta;
+      const r = dl?.reasoning_content ?? dl?.reasoning;
+      if (typeof r === 'string' && r) { const add = (thinking ? '' : '<think>') + r; thinking = true; text += add; req.onToken?.(add, text); }
+      let d = dl?.content ?? j.choices?.[0]?.text ?? '';
+      if (d && thinking) { d = '</think>\n\n' + d; thinking = false; }
       if (j.choices?.[0]?.finish_reason) fr = j.choices[0].finish_reason;
       if (j.usage) { pt = j.usage.prompt_tokens; ct = j.usage.completion_tokens; cached = cachedFromUsage(j.usage); }
       if (d) { text += d; req.onToken?.(d, text); }
     }
+    if (thinking) text += '</think>';
     return { text, promptTokens: pt, completionTokens: ct, cachedTokens: cached, headers: h, finishReason: fr };
   },
   async listModels(cfg, key, f) {
@@ -249,18 +258,23 @@ const anthropicAdapter: Adapter = {
     const h = headersToObj(res.headers);
     if (!req.stream) {
       const j = await res.json();
-      const text = (j.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
+      const th = (j.content ?? []).filter((c: any) => c.type === 'thinking').map((c: any) => c.thinking).join('');
+      const body = (j.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
+      const text = th ? `<think>${th}</think>\n\n${body}` : body;
       return { text, promptTokens: j.usage?.input_tokens, completionTokens: j.usage?.output_tokens, cachedTokens: j.usage?.cache_read_input_tokens, headers: h, finishReason: j.stop_reason };
     }
     let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined, cached: number | undefined;
+    let thinking = false;
     for await (const data of sseEvents(res)) {
       const j = safeJson<any>(data, null);
       if (!j) continue;
       if (j.type === 'error') throw new ApiError(529, j.error?.message ?? 'stream error', 'other');
       if (j.type === 'message_start') { pt = j.message?.usage?.input_tokens; cached = j.message?.usage?.cache_read_input_tokens; }
       if (j.type === 'message_delta') { ct = j.usage?.output_tokens; fr = j.delta?.stop_reason; }
-      if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') { text += j.delta.text; req.onToken?.(j.delta.text, text); }
+      if (j.type === 'content_block_delta' && j.delta?.type === 'thinking_delta') { const add = (thinking ? '' : '<think>') + j.delta.thinking; thinking = true; text += add; req.onToken?.(add, text); }
+      if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') { const add = (thinking ? '</think>\n\n' : '') + j.delta.text; thinking = false; text += add; req.onToken?.(add, text); }
     }
+    if (thinking) text += '</think>';
     return { text, promptTokens: pt, completionTokens: ct, cachedTokens: cached, headers: h, finishReason: fr };
   },
   async listModels(cfg, key, f) {

@@ -4,6 +4,21 @@ import type { FetchFn } from './providers';
 
 const ENDPOINT = 'https://translate.googleapis.com/translate_a/single?client=gtx&dt=t';
 
+/** Two-letter language of the phone (e.g. 'ru', 'en', 'uk'), from the JS engine's locale. */
+export function deviceLang(): string {
+  try { return (Intl.DateTimeFormat().resolvedOptions().locale || 'ru').split(/[-_]/)[0].toLowerCase() || 'ru'; } catch { return 'ru'; }
+}
+
+/** Cheap check whether text is probably already in `lang` (only reliable for Cyrillic vs Latin scripts). */
+export function looksLike(s: string, lang: string): boolean {
+  const letters = s.match(/\p{L}/gu) ?? [];
+  if (letters.length < 3) return true;
+  const cyr = letters.filter((ch) => /[Ѐ-ӿ]/.test(ch)).length / letters.length;
+  if (['ru', 'uk', 'be', 'bg', 'sr', 'kk', 'mk'].includes(lang)) return cyr > 0.3;
+  if (['en', 'de', 'fr', 'es', 'it', 'pt', 'pl', 'nl', 'tr', 'cs', 'sv', 'da', 'fi', 'no', 'ro', 'hu', 'id', 'vi'].includes(lang)) return lang === 'en' && cyr < 0.05 && /^[\x00-\x7F\u2000-\u206F]*$/.test(s.replace(/\s/g, ' ').slice(0, 400)) ? true : false;
+  return false;
+}
+
 export function isMostlyCyrillic(s: string): boolean {
   const letters = s.match(/\p{L}/gu) ?? [];
   if (letters.length < 3) return true; // nothing meaningful to translate
@@ -37,7 +52,7 @@ export function chunk(text: string, max = 1800): string[] {
 }
 
 export async function translateText(text: string, f: FetchFn, target = 'ru'): Promise<string> {
-  if (!text.trim() || isMostlyCyrillic(text)) return text;
+  if (!text.trim() || looksLike(text, target)) return text;
   const { text: safe, tokens } = protect(text);
   let out = '';
   for (const part of chunk(safe)) {
@@ -68,19 +83,20 @@ function pump() {
 }
 
 /** Cached, concurrency-limited translation for UI lists. Resolves with the original text on failure. */
-export function translateCached(text: string, f: FetchFn): Promise<string> {
-  if (!text || isMostlyCyrillic(text)) return Promise.resolve(text);
-  const hit = memo.get(text);
+export function translateCached(text: string, f: FetchFn, target = 'ru'): Promise<string> {
+  if (!text || looksLike(text, target)) return Promise.resolve(text);
+  const key = target + '|' + text;
+  const hit = memo.get(key);
   if (hit !== undefined) return Promise.resolve(hit);
-  const p = pending.get(text);
+  const p = pending.get(key);
   if (p) return p;
   const pr = new Promise<string>((resolve) => {
     queue.push(async () => {
-      try { const t = await translateText(text, f); memo.set(text, t); resolve(t); } catch { resolve(text); } finally { pending.delete(text); }
+      try { const t = await translateText(text, f, target); memo.set(key, t); resolve(t); } catch { resolve(text); } finally { pending.delete(key); }
     });
     pump();
   });
-  pending.set(text, pr);
+  pending.set(key, pr);
   return pr;
 }
 const pending = new Map<string, Promise<string>>();

@@ -50,6 +50,21 @@ export interface BuildInput {
 export interface Section { block: string; role: ChatMsg['role']; content: string; tokens: number }
 export interface BuildOutput { messages: ChatMsg[]; sections: Section[]; activated: ActivatedEntry[]; totalTokens: number; droppedMessages: number }
 
+/** Remove <think>/<thinking>/<reasoning> blocks (also an unclosed trailing one). */
+export function stripThinking(t: string): string {
+  return t.replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>\s*/gi, '').replace(/<(think|thinking|reasoning)>[\s\S]*$/i, '').trimStart();
+}
+
+/** For display: hide reasoning, or turn it into a collapsed <details> block. */
+export function formatThinking(t: string, show: boolean, streaming = false): string {
+  if (!/<(think|thinking|reasoning)>/i.test(t)) return t;
+  if (!show) return stripThinking(t);
+  const box = (body: string, open: boolean) => `<details class="think"${open ? ' open' : ''}><summary>Мысли модели</summary>\n\n${body.trim()}\n\n</details>\n\n`;
+  return t
+    .replace(/<(think|thinking|reasoning)>([\s\S]*?)<\/\1>\s*/gi, (_m, _tag, body) => box(body, false))
+    .replace(/<(think|thinking|reasoning)>([\s\S]*)$/i, (_m, _tag, body) => box(body, streaming));
+}
+
 export function applyRegex(text: string, scripts: RegexScript[], where: 'user' | 'ai' | 'display' | 'prompt', isUser: boolean): string {
   let t = text;
   for (const s of scripts) {
@@ -129,7 +144,8 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
   // History messages (pinned ones are always kept).
   const histMsgs: { m: Chat['messages'][number]; msg: ChatMsg }[] = history.map((m) => {
     const isUser = m.role === 'user';
-    let content = applyRegex(textOf(m), inp.regex, 'prompt', isUser);
+    // Model reasoning is never sent back: it wastes context and breaks prompt caching.
+    let content = applyRegex(stripThinking(textOf(m)), inp.regex, 'prompt', isUser);
     if (inp.characters.length > 1 && !isUser && m.role === 'assistant') content = `${m.name}: ${content}`;
     return { m, msg: { role: m.role, content, name: m.name } };
   });

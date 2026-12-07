@@ -8,7 +8,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
 import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendUserMessage, setSwipe, stopGeneration, updateMessage, buildFor } from '../../src/state/engine';
 import { renderMarkdown } from '../../src/core/markdown';
-import { applyRegex } from '../../src/core/prompt';
+import { applyRegex, formatThinking } from '../../src/core/prompt';
 import { chatShell } from '../../src/ui/chatHtml';
 import { Btn, IconBtn, Row, T, useTheme } from '../../src/ui/kit';
 import type { Message } from '../../src/core/types';
@@ -56,14 +56,15 @@ export default function ChatScreen() {
     const last = chat.messages[chat.messages.length - 1];
     const payload = chat.messages.map((m) => {
       const raw = m.swipes[m.swipeIndex]?.text ?? '';
-      const disp = applyRegex(raw, regex, 'display', m.role === 'user');
+      const streaming = gen && m.id === last.id;
+      const disp = applyRegex(m.role === 'assistant' ? formatThinking(raw, s.showThinking, streaming) : raw, regex, 'display', m.role === 'user');
       const key = `${s.allowHtml ? 1 : 0}|${disp}`;
       let html = htmlCache.get(key);
       if (html === undefined) { html = renderMarkdown(disp, s.allowHtml); if (htmlCache.size > 2000) htmlCache.clear(); htmlCache.set(key, html); }
       return { id: m.id, role: m.role, name: m.name, html, si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, avatarKey: m.role === 'user' ? 'user' : m.characterId };
     });
     web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)});true;`);
-  }, [ready, chat, regex, s.allowHtml]); // eslint-disable-line
+  }, [ready, chat, regex, s.allowHtml, s.showThinking]); // eslint-disable-line
 
   if (!chat) return <View style={{ flex: 1, backgroundColor: c.bg }}><Stack.Screen options={{ title: 'Чат' }} /><T>Чат не найден</T></View>;
   const prov = chatProvider(chat);

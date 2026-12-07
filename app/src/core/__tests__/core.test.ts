@@ -291,3 +291,15 @@ test('built-in regex scripts', async () => {
   assert.equal(applyRegex('Всё хорошо.', re, 'ai', false), 'Всё хорошо.');
   assert.equal(applyRegex('без точки вообще', re, 'ai', false), 'без точки вообще');
 });
+
+test('thinking blocks', async () => {
+  const { stripThinking, formatThinking } = await import('../prompt');
+  assert.equal(stripThinking('<think>a\nb</think>\n\nHi'), 'Hi');
+  assert.equal(stripThinking('<think>partial'), '');
+  assert.ok(formatThinking('<think>x</think>Hi', true).includes('<details class="think">'));
+  assert.equal(formatThinking('<think>x</think>Hi', false), 'Hi');
+  const { looksLike } = await import('../translate');
+  assert.ok(looksLike('Привет, как дела?', 'ru'));
+  assert.ok(!looksLike('Hello there friend', 'ru'));
+  assert.ok(looksLike('Hello there friend', 'en'));
+});

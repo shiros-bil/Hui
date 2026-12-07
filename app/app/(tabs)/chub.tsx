@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { appFetch } from '../../src/state/engine';
 import { autoTranslateCharacter } from '../../src/state/autoTranslate';
-import { translateCached } from '../../src/core/translate';
+import { deviceLang, translateCached } from '../../src/core/translate';
 import { chubImportCharacter, chubImportLorebook, chubSearch, fetchAsDataUri, type ChubNode, type ChubSort } from '../../src/core/chub';
 import { animateLayout, Btn, Card, Chip, Empty, Row, T, useTheme } from '../../src/ui/kit';
 import { importCharacterFile } from './characters';
@@ -41,16 +41,18 @@ export default function Chub() {
   const [importing, setImporting] = useState(false);
   const [showTags, setShowTags] = useState(false);
   const [tr, setTr] = useState<Record<string, string>>({});
-  const t = (s: string) => tr[s] ?? s;
+  const t = (x: string) => (s.autoTranslate ? tr[x] ?? x : x);
   // Silently translate catalog names/taglines (and the opened card's description) to Russian.
   useEffect(() => {
+    if (!s.autoTranslate) return;
+    const lang = deviceLang();
     let alive = true;
     const texts = new Set<string>();
     for (const n of items) { if (n.name) texts.add(n.name); if (n.tagline) texts.add(n.tagline); }
     if (open?.description) texts.add(open.description);
-    for (const x of texts) if (!(x in tr)) translateCached(x, appFetch).then((v) => { if (alive && v !== x) setTr((p) => ({ ...p, [x]: v })); });
+    for (const x of texts) if (!(x in tr)) translateCached(x, appFetch, lang).then((v) => { if (alive && v !== x) setTr((p) => ({ ...p, [x]: v })); });
     return () => { alive = false; };
-  }, [items, open]); // eslint-disable-line
+  }, [items, open, s.autoTranslate]); // eslint-disable-line
 
   const load = useCallback(async (p: number) => {
     setLoading(true); setErr('');
