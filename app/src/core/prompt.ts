@@ -121,7 +121,8 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
     charDescription: speaker.description ? `[${speaker.name}]\n${M(speaker.description)}` + (groupDesc ? `\n\n[Другие участники]\n${M(groupDesc)}` : '') : '',
     charPersonality: speaker.personality ? `${speaker.name}'s personality: ${M(speaker.personality)}` : '',
     scenario: ctx.scenario ? `Scenario: ${M(ctx.scenario)}` : '',
-    characterInstructions: speaker.speakingStyle || /\{\{(?!speaking_style)/.test(preset.characterInstructions) ? M(preset.characterInstructions) : '',
+    // Lines about {{speaking_style}} are dropped when the character has none (no "speaks in this style: —").
+    characterInstructions: M(speaker.speakingStyle ? preset.characterInstructions : preset.characterInstructions.split('\n').filter((l) => !/\{\{speaking_style\}\}/i.test(l)).join('\n')),
     worldInfoBefore: M(loreStr(lore.before_char.filter((a) => !cache || a.entry.constant))),
     worldInfoAfter: M(loreStr(lore.after_char.filter((a) => !cache || a.entry.constant))),
     examples: speaker.exampleMessages ? `Example dialogue:\n${M(speaker.exampleMessages.replace(/<START>/gi, '---'))}` : '',
