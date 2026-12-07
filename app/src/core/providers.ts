@@ -1,7 +1,7 @@
 // Provider Adapter System. Chat engine talks only to `ChatRequest` -> adapter; adding a provider = adding a preset
 // (if it speaks an existing wire format) or a new adapter implementing `Adapter`.
 import type { ApiFormat, ProviderConfig, ProviderKind, SamplingParams } from './types';
-import { safeJson, uid } from './util';
+import { safeJson, sessionId, uid } from './util';
 
 export const APP_USER_AGENT = 'ai-rp-studio/1.0';
 
@@ -127,10 +127,15 @@ function baseHeaders(cfg: ProviderConfig): Record<string, string> {
   return { 'User-Agent': APP_USER_AGENT, 'Content-Type': 'application/json', ...safeJson<Record<string, string>>(cfg.extraHeaders, {}) };
 }
 
-/** Only agent/chat requests carry the session header, and only for providers that use it. */
+/**
+ * x-opencode-session: stable per-dialog id, required by OpenCode Go/Zen on generation requests
+ * (requests without it are rejected with 400 MissingSessionID). Sent on chat/summary/test completions,
+ * never on model listing.
+ */
 export function sessionHeaders(cfg: ProviderConfig, req: Pick<ChatRequest, 'kind' | 'sessionId'>): Record<string, string> {
-  return presetOf(cfg.kind).caps.sessionHeader && req.kind === 'chat' && req.sessionId ? { 'x-opencode-session': req.sessionId } : {};
+  return presetOf(cfg.kind).caps.sessionHeader && req.kind !== 'models' && req.sessionId ? { 'x-opencode-session': req.sessionId } : {};
 }
+const isOpenCode = (cfg: ProviderConfig) => cfg.kind === 'opencode-go' || cfg.kind === 'opencode-zen';
 
 const trimUrl = (u: string) => u.replace(/\/+$/, '');
 
@@ -208,6 +213,7 @@ export function buildAnthropicBody(cfg: ProviderConfig, req: ChatRequest) {
 const anthropicAdapter: Adapter = {
   async chat(cfg, key, req, f) {
     const headers: Record<string, string> = { ...baseHeaders(cfg), ...sessionHeaders(cfg, req), 'anthropic-version': '2023-06-01', 'x-api-key': key };
+    if (isOpenCode(cfg)) headers.Authorization = `Bearer ${key}`;
     const res = await f(`${trimUrl(cfg.baseUrl)}/messages`, { method: 'POST', headers, body: JSON.stringify(buildAnthropicBody(cfg, req)), signal: req.signal });
     await ensureOk(res);
     const h = headersToObj(res.headers);
@@ -291,9 +297,9 @@ const geminiAdapter: Adapter = {
 
 export const ADAPTERS: Record<ApiFormat, Adapter> = { openai: openaiAdapter, anthropic: anthropicAdapter, gemini: geminiAdapter };
 
-/** Some OpenCode models are served over the Anthropic Messages endpoint; pick by model name. */
+/** OpenCode Go/Zen: MiniMax, Qwen and Claude models are served over /messages, the rest over /chat/completions. */
 export function formatFor(cfg: ProviderConfig, model: string): ApiFormat {
-  if ((cfg.kind === 'opencode-go' || cfg.kind === 'opencode-zen') && /^(claude|minimax)/i.test(model)) return 'anthropic';
+  if (isOpenCode(cfg) && /^(opencode(-go)?\/)?(claude|minimax|qwen)/i.test(model)) return 'anthropic';
   return cfg.format;
 }
 
@@ -317,7 +323,7 @@ export async function testConnection(cfg: ProviderConfig, key: string, f: FetchF
     return `OK — доступно моделей: ${m.length}`;
   } catch (e) {
     if (e instanceof ApiError && e.kind === 'auth') throw e;
-    const r = await runChat(cfg, key, { messages: [{ role: 'user', content: 'Say OK' }], params: { ...cfg.params, maxTokens: 5 }, model: cfg.model, stream: false, kind: 'test' }, f);
+    const r = await runChat(cfg, key, { messages: [{ role: 'user', content: 'Say OK' }], params: { ...cfg.params, maxTokens: 5 }, model: cfg.model, stream: false, kind: 'test', sessionId: sessionId() }, f);
     return `OK — ответ модели: ${r.text.slice(0, 40)}`;
   }
 }

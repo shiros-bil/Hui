@@ -5,7 +5,7 @@ import { blankCharacter, characterFromPng, characterToPng, cardToCharacter, BLAN
 import { base64ToBytes, b64ToUtf8, utf8ToB64 } from '../bytes';
 import { renderMarkdown } from '../markdown';
 import { buildPrompt, defaultPreset, pickSpeaker } from '../prompt';
-import { buildOpenAIBody, buildAnthropicBody, newProvider, sessionHeaders, sseEvents, runChat, DEFAULT_PARAMS, ApiError } from '../providers';
+import { buildOpenAIBody, buildAnthropicBody, newProvider, sessionHeaders, formatFor, sseEvents, runChat, DEFAULT_PARAMS, ApiError } from '../providers';
 import { windowsFromHeaders, windowsFromUsageJson } from '../opencode';
 import { applyMacros, sessionId } from '../util';
 import type { Chat } from '../types';
@@ -142,7 +142,11 @@ test('providers: capability-aware bodies and session header', () => {
   assert.equal(an.messages[an.messages.length - 1].content, 'u1\n\nu2');
   const go = newProvider('opencode-go');
   assert.deepEqual(sessionHeaders(go, { kind: 'chat', sessionId: 'abc' }), { 'x-opencode-session': 'abc' });
-  assert.deepEqual(sessionHeaders(go, { kind: 'summary', sessionId: 'abc' }), {});
+  assert.deepEqual(sessionHeaders(go, { kind: 'summary', sessionId: 'abc' }), { 'x-opencode-session': 'abc' });
+  assert.equal(formatFor(go, 'qwen3.8-max'), 'anthropic');
+  assert.equal(formatFor(go, 'minimax-m3'), 'anthropic');
+  assert.equal(formatFor(go, 'kimi-k3'), 'openai');
+  assert.equal(formatFor(oai, 'qwen3'), 'openai');
   assert.deepEqual(sessionHeaders(go, { kind: 'models', sessionId: 'abc' }), {});
   assert.deepEqual(sessionHeaders(oai, { kind: 'chat', sessionId: 'abc' }), {});
 });

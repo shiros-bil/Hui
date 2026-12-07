@@ -88,14 +88,14 @@ export default function OpenCode() {
 
       <H>Доступные модели ({status?.models.length ?? prov.models.length})</H>
       <Row style={{ flexWrap: 'wrap', gap: 0 }}>{(status?.models.length ? status.models : prov.models).map((m) => <Chip key={m} label={m} active={m === prov.model} onPress={() => st.upsert('providers', { ...prov, model: m })} />)}</Row>
-      <T size={12} color={c.dim}>Нажмите на модель, чтобы сделать её моделью по умолчанию. Модели claude-*/minimax-* автоматически отправляются через Anthropic-совместимый endpoint /messages.</T>
+      <T size={12} color={c.dim}>Нажмите на модель, чтобы сделать её моделью по умолчанию. Модели MiniMax, Qwen и Claude автоматически отправляются через Anthropic-совместимый endpoint /messages.</T>
 
       {Object.keys(st.lastHeaders[prov.id] ?? {}).length > 0 && <>
         <H>Заголовки последнего ответа</H>
         <Card><T size={11} color={c.sub} selectable>{Object.entries(st.lastHeaders[prov.id]).filter(([k]) => /limit|quota|usage|reset|retry/i.test(k)).map(([k, v]) => `${k}: ${v}`).join('\n') || 'Нет заголовков о лимитах'}</T></Card>
       </>}
       <H>Сессии</H>
-      <T size={12} color={c.sub}>Каждый диалог получает постоянный идентификатор, который отправляется в заголовке x-opencode-session только в запросах генерации этого диалога (не в списке моделей, суммаризации и проверках). ID сохраняется между перезапусками; новый чат — новый ID. User-Agent: ai-rp-studio/1.0.</T>
+      <T size={12} color={c.sub}>Каждый диалог получает постоянный идентификатор, который отправляется в заголовке x-opencode-session во всех запросах генерации этого диалога, включая суммаризацию (OpenCode отклоняет генерацию без него ошибкой MissingSessionID); в запрос списка моделей не добавляется. ID сохраняется между перезапусками; новый чат — новый ID. User-Agent: ai-rp-studio/1.0.</T>
     </Screen>
   );
 }
