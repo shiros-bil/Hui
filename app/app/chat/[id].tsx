@@ -33,7 +33,8 @@ export default function ChatScreen() {
   const [menu, setMenu] = useState<Message | null>(null);
   const [edit, setEdit] = useState<{ m: Message; text: string } | null>(null);
   const [, force] = useState(0);
-  const kb = useKeyboardHeight();
+  const rootRef = useRef<any>(null);
+  const kb = useKeyboardHeight(rootRef);
   const tick = useCallback(() => force((n) => n + 1), []);
 
   const shell = useMemo(() => chatShell(c, s.fontScale, s.bubbleStyle === 'bubbles', NONCE, ''), [c, s.fontScale, s.bubbleStyle]);
@@ -103,7 +104,7 @@ export default function ChatScreen() {
   const isLast = M && chat.messages[chat.messages.length - 1]?.id === M.id;
 
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
+    <View ref={rootRef} collapsable={false} style={{ flex: 1, backgroundColor: c.bg }}>
       <Stack.Screen options={{ title: chat.title, headerTitle: () => (
         <View>
           <T bold numberOfLines={1} style={{ maxWidth: 200 }}>{chat.title}</T>
@@ -194,16 +195,26 @@ export default function ChatScreen() {
 }
 
 /** Keyboard height (Android edge-to-edge does not resize the window, so we pad manually). */
-function useKeyboardHeight() {
+/** Keyboard overlap for the screen's root view: works whether or not Android resizes the window. */
+function useKeyboardHeight(root: React.RefObject<any>) {
   const [h, setH] = useState(0);
   useEffect(() => {
     const showEv = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEv = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const anim = (d?: number) => LayoutAnimation.configureNext({ duration: d && d > 0 ? d : 200, update: { type: Platform.OS === 'ios' ? 'keyboard' : 'easeInEaseOut' } });
-    const a = Keyboard.addListener(showEv, (e) => { anim(e.duration); setH(e.endCoordinates.height); });
+    const a = Keyboard.addListener(showEv, (e) => {
+      const top = e.endCoordinates.screenY, kh = e.endCoordinates.height;
+      const v = root.current;
+      if (!v) { anim(e.duration); setH(kh); return; }
+      v.measureInWindow((_x: number, y: number, _w: number, rh: number) => {
+        const overlap = y + rh - top;
+        anim(e.duration);
+        setH(Number.isFinite(overlap) && overlap > 0 && overlap < kh + 200 ? overlap : (rh > 0 && y + rh <= top ? 0 : kh));
+      });
+    });
     const b = Keyboard.addListener(hideEv, (e) => { anim(e?.duration); setH(0); });
     return () => { a.remove(); b.remove(); };
-  }, []);
+  }, []); // eslint-disable-line
   return h;
 }
 

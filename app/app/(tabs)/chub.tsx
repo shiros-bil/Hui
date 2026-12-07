@@ -1,18 +1,31 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, Modal, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { appFetch } from '../../src/state/engine';
 import { autoTranslateCharacter } from '../../src/state/autoTranslate';
 import { translateCached } from '../../src/core/translate';
 import { chubImportCharacter, chubImportLorebook, chubSearch, fetchAsDataUri, type ChubNode, type ChubSort } from '../../src/core/chub';
-import { Btn, Card, Chip, Empty, Field, Row, Segmented, T, useTheme } from '../../src/ui/kit';
+import { animateLayout, Btn, Card, Chip, Empty, Row, T, useTheme } from '../../src/ui/kit';
 import { importCharacterFile } from './characters';
 import { importLorebookFile } from './lorebooks';
 
-const SORTS: { value: ChubSort; label: string }[] = [
-  { value: 'download_count', label: 'Популярные' }, { value: 'star_count', label: 'Звёзды' }, { value: 'last_activity_at', label: 'Активные' }, { value: 'created_at', label: 'Новые' },
+const SORTS: { value: ChubSort; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { value: 'download_count', label: 'Популярные', icon: 'trending-up' }, { value: 'star_count', label: 'Звёзды', icon: 'star' },
+  { value: 'last_activity_at', label: 'Активные', icon: 'pulse' }, { value: 'created_at', label: 'Новые', icon: 'sparkles' },
 ];
+
+function Pill({ label, icon, active, onPress, tone }: { label: string; icon: keyof typeof Ionicons.glyphMap; active: boolean; onPress: () => void; tone?: string }) {
+  const { c } = useTheme();
+  const fg = active ? (tone ? '#fff' : c.onAccent) : c.sub;
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 18, marginRight: 8, backgroundColor: active ? (tone ?? c.accent) : c.card, borderWidth: 1, borderColor: active ? (tone ?? c.accent) : c.border, opacity: pressed ? 0.7 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+      <Ionicons name={icon} size={15} color={fg} />
+      <T size={13} bold color={fg}>{label}</T>
+    </Pressable>
+  );
+}
 
 export default function Chub() {
   const { c, s } = useTheme();
@@ -26,6 +39,7 @@ export default function Chub() {
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<ChubNode | null>(null);
   const [importing, setImporting] = useState(false);
+  const [showTags, setShowTags] = useState(false);
   const [tr, setTr] = useState<Record<string, string>>({});
   const t = (s: string) => tr[s] ?? s;
   // Silently translate catalog names/taglines (and the opened card's description) to Russian.
@@ -81,10 +95,33 @@ export default function Chub() {
         onEndReached={() => !loading && items.length >= page * 24 && load(page + 1)}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={<>
-          <Segmented value={kind} onChange={setKind} options={[{ value: 'characters', label: 'Персонажи' }, { value: 'lorebooks', label: 'Лорбуки' }]} />
-          <Field placeholder="Поиск в Chub" value={search} onChangeText={setSearch} onSubmitEditing={() => load(1)} returnKeyType="search" />
-          <Field placeholder="Теги через запятую (fantasy, romance…)" value={tags} onChangeText={setTags} onSubmitEditing={() => load(1)} />
-          <Row style={{ flexWrap: 'wrap', gap: 0 }}>{SORTS.map((o) => <Chip key={o.value} label={o.label} active={sort === o.value} onPress={() => setSort(o.value)} />)}<Chip label={s.chubNsfw ? 'NSFW: вкл' : 'NSFW: выкл'} active={s.chubNsfw} onPress={() => useStore.getState().setSettings({ chubNsfw: !s.chubNsfw })} /></Row>
+          <View style={{ flexDirection: 'row', backgroundColor: c.card, borderRadius: 16, padding: 4, borderWidth: 1, borderColor: c.border, marginBottom: 12 }}>
+            {([['characters', 'Персонажи', 'people'], ['lorebooks', 'Лорбуки', 'book']] as const).map(([v, l, ic]) => (
+              <Pressable key={v} onPress={() => { animateLayout(); setKind(v); }} style={{ flex: 1, flexDirection: 'row', gap: 6, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: kind === v ? c.accent : 'transparent' }}>
+                <Ionicons name={ic} size={16} color={kind === v ? c.onAccent : c.sub} />
+                <T bold size={14} color={kind === v ? c.onAccent : c.sub}>{l}</T>
+              </Pressable>
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.border, paddingLeft: 14, height: 48, marginBottom: 10 }}>
+            <Ionicons name="search" size={18} color={c.dim} />
+            <TextInput placeholder="Поиск в Chub" placeholderTextColor={c.dim} value={search} onChangeText={setSearch} onSubmitEditing={() => load(1)} returnKeyType="search" style={{ flex: 1, color: c.text, fontSize: 15, paddingHorizontal: 10 }} />
+            <Pressable onPress={() => { animateLayout(); setShowTags((v) => !v); }} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name={showTags || tags ? 'pricetags' : 'pricetags-outline'} size={18} color={tags ? c.text : c.sub} />
+            </Pressable>
+          </View>
+          {showTags ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.border, paddingLeft: 14, height: 44, marginBottom: 10 }}>
+              <Ionicons name="pricetag-outline" size={16} color={c.dim} />
+              <TextInput placeholder="fantasy, romance…" placeholderTextColor={c.dim} value={tags} onChangeText={setTags} onSubmitEditing={() => load(1)} returnKeyType="search" autoCapitalize="none" style={{ flex: 1, color: c.text, fontSize: 14, paddingHorizontal: 10 }} />
+              {tags ? <Pressable onPress={() => setTags('')} style={{ padding: 12 }}><Ionicons name="close-circle" size={18} color={c.dim} /></Pressable> : null}
+            </View>
+          ) : null}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, marginBottom: 12 }} contentContainerStyle={{ paddingHorizontal: 16 }}>
+            {SORTS.map((o) => <Pill key={o.value} label={o.label} icon={o.icon} active={sort === o.value} onPress={() => setSort(o.value)} />)}
+            <View style={{ width: 1, backgroundColor: c.border, marginRight: 8, marginVertical: 6 }} />
+            <Pill label="18+" icon={s.chubNsfw ? 'flame' : 'flame-outline'} tone="#E5484D" active={s.chubNsfw} onPress={() => useStore.getState().setSettings({ chubNsfw: !s.chubNsfw })} />
+          </ScrollView>
           {err ? <Card style={{ borderColor: c.danger }}><T color={c.danger}>{err}</T><T size={13} color={c.sub}>Каталог недоступен. Импортируйте файл вручную:</T><Row style={{ marginTop: 8 }}><Btn small title="PNG/JSON персонажа" onPress={importCharacterFile} /><Btn small kind="ghost" title="Лорбук JSON" onPress={importLorebookFile} /></Row></Card> : null}
         </>}
         ListEmptyComponent={loading ? <ActivityIndicator color={c.text} style={{ marginTop: 40 }} /> : !err ? <Empty icon="compass-outline" title="Ничего не найдено" /> : undefined}
