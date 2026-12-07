@@ -37,6 +37,13 @@ export interface BuildInput {
   maxResponse: number;
   charsPerToken: number;
   continueText?: string; // for "continue" generation
+  /**
+   * Cache-friendly layout (default on): everything that changes between turns (triggered lore, memory/summary)
+   * goes AFTER the history, and history is trimmed in fixed steps, so the request prefix stays byte-identical
+   * turn to turn and provider prompt caches (OpenAI/DeepSeek automatic, Anthropic cache_control, OpenCode session) hit.
+   */
+  cacheFriendly?: boolean;
+  trimStep?: number; // messages dropped at once when the context overflows (cache mode)
   upToIndex?: number; // build context only from messages before this index (regenerate)
 }
 
@@ -90,6 +97,8 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
   const groupDesc = inp.characters.length > 1
     ? inp.characters.filter((c) => c.id !== speaker.id).map((c) => `[${c.name}]\n${c.description}\n${c.personality}`).join('\n\n') : '';
 
+  const cache = inp.cacheFriendly !== false;
+  const memoryText = [chat.summary && `[Краткое содержание прошлых событий]\n${chat.summary}`, chat.memory && `[Память]\n${chat.memory}`].filter(Boolean).join('\n\n');
   const blocks: Partial<Record<PromptBlock, string>> = {
     main: M(speaker.systemPrompt?.trim() ? speaker.systemPrompt.replace(/\{\{original\}\}/gi, preset.main) : preset.main) + (inp.characters.length > 1 ? `\nThis is a group chat with: ${ctx.group}. Write only as ${speaker.name}.` : ''),
     persona: ctx.persona ? `[${user} — персона пользователя]\n${M(ctx.persona)}` : '',
@@ -97,10 +106,10 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
     charPersonality: speaker.personality ? `${speaker.name}'s personality: ${M(speaker.personality)}` : '',
     scenario: ctx.scenario ? `Scenario: ${M(ctx.scenario)}` : '',
     characterInstructions: speaker.speakingStyle || /\{\{(?!speaking_style)/.test(preset.characterInstructions) ? M(preset.characterInstructions) : '',
-    worldInfoBefore: loreStr(lore.before_char) ? M(loreStr(lore.before_char)) : '',
-    worldInfoAfter: loreStr(lore.after_char) ? M(loreStr(lore.after_char)) : '',
+    worldInfoBefore: M(loreStr(lore.before_char.filter((a) => !cache || a.entry.constant))),
+    worldInfoAfter: M(loreStr(lore.after_char.filter((a) => !cache || a.entry.constant))),
     examples: speaker.exampleMessages ? `Example dialogue:\n${M(speaker.exampleMessages.replace(/<START>/gi, '---'))}` : '',
-    memory: [chat.summary && `[Краткое содержание прошлых событий]\n${chat.summary}`, chat.memory && `[Память]\n${chat.memory}`].filter(Boolean).join('\n\n'),
+    memory: cache ? '' : memoryText,
     formatting: M(preset.formatting),
     chatInstructions: M([preset.chatInstructions, chat.chatInstructions].filter(Boolean).join('\n')),
     jailbreak: M([preset.jailbreak, speaker.postHistoryInstructions?.replace(/\{\{original\}\}/gi, preset.jailbreak)].filter(Boolean).join('\n')),
@@ -127,19 +136,34 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
   if (inp.continueText !== undefined && histMsgs.length && histMsgs[histMsgs.length - 1].m.role === 'assistant') histMsgs.pop();
 
   const postSections: Section[] = [];
+  if (cache) {
+    const dyn = [M(loreStr([...lore.before_char, ...lore.after_char].filter((a) => !a.entry.constant))), memoryText].filter((x) => x.trim()).join('\n\n');
+    if (dyn) postSections.push({ block: 'Динамический контекст (лор + память)', role: 'system', content: dyn, tokens: estimateTokens(dyn, inp.charsPerToken) });
+  }
   for (const b of post) if (blocks[b]) postSections.push({ block: BLOCK_LABELS[b], role: 'system', content: blocks[b]!, tokens: estimateTokens(blocks[b]!, inp.charsPerToken) });
 
   const fixed = sections.reduce((s, x) => s + x.tokens, 0) + postSections.reduce((s, x) => s + x.tokens, 0);
   let budget = Math.max(256, inp.maxContext - inp.maxResponse - fixed);
   const depthLimit = chat.contextDepth > 0 ? chat.contextDepth : Infinity;
-  const kept: typeof histMsgs = [];
-  let dropped = 0;
+  // Find the oldest message that still fits (newest first), then drop everything older except pinned.
+  let cut = histMsgs.length;
+  const pinnedCost = histMsgs.filter((h) => h.m.pinned).reduce((x, h) => x + estimateTokens(h.msg.content, inp.charsPerToken) + 4, 0);
+  budget -= pinnedCost;
+  let count = 0;
   for (let i = histMsgs.length - 1; i >= 0; i--) {
     const h = histMsgs[i];
+    if (h.m.pinned) { cut = i; continue; }
     const t = estimateTokens(h.msg.content, inp.charsPerToken) + 4;
-    const within = kept.length < depthLimit && t <= budget;
-    if (within || h.m.pinned) { kept.unshift(h); budget -= t; } else dropped++;
+    if (count >= depthLimit || t > budget) break;
+    budget -= t; count++; cut = i;
   }
+  // Cache mode: move the cut only in fixed steps so the history prefix stays identical between turns.
+  if (cache && cut > 0) {
+    const step = Math.max(1, inp.trimStep ?? 10);
+    cut = Math.min(histMsgs.length, Math.ceil(cut / step) * step);
+  }
+  const kept = histMsgs.filter((h, i) => i >= cut || h.m.pinned);
+  const dropped = histMsgs.length - kept.length;
 
   // Author's note + at-depth lore injected N messages from the end.
   const an = [chat.authorsNote || preset.authorsNote, loreStr(lore.before_an)].filter(Boolean).join('\n');

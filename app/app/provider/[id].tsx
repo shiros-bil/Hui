@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
 import { secrets } from '../../src/core/db';
 import { appFetch } from '../../src/state/engine';
 import { humanError, listModels, presetOf, testConnection } from '../../src/core/providers';
 import type { ApiFormat, ProviderConfig } from '../../src/core/types';
-import { Btn, Card, Chip, Dropdown, FadeIn, Field, H, NumField, Row, Screen, Segmented, T, Toggle, useTheme } from '../../src/ui/kit';
-import { OpenCodePanel } from '../../src/ui/OpenCodePanel';
-import { confirm } from '../../src/ui/files';
 import { safeJson } from '../../src/core/util';
+import { Btn, Dropdown, FadeIn, Field, NumField, Pill, Row, Screen, Section, Segmented, T, Toggle, useTheme } from '../../src/ui/kit';
+import { OpenCodePanel } from '../../src/ui/OpenCodePanel';
+import { PROVIDER_BLURB, PROVIDER_ICON } from '../../src/ui/providerIcon';
+import { confirm } from '../../src/ui/files';
 
 export default function ProviderEdit() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -19,59 +21,93 @@ export default function ProviderEdit() {
   const [key, setKey] = useState('');
   const [hasKey, setHasKey] = useState(false);
   const [busy, setBusy] = useState<'' | 'test' | 'models'>('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [manual, setManual] = useState('');
   useEffect(() => { secrets.get(`key:${id}`).then((k) => setHasKey(!!k)); }, [id]);
   if (!p) return null;
-  const caps = presetOf(p.kind).caps;
+  const preset = presetOf(p.kind);
+  const caps = preset.caps;
+  const isOC = p.kind === 'opencode-go' || p.kind === 'opencode-zen';
+  const active = (st.settings.activeProviderId ?? st.providers[0]?.id) === p.id;
   const set = (x: Partial<ProviderConfig>) => st.upsert('providers', { ...p, ...x });
   const setP = (k: keyof ProviderConfig['params'], v: any) => set({ params: { ...p.params, [k]: v } });
-  const saveKey = async () => { if (key) { await secrets.set(`key:${p.id}`, key.trim()); setKey(''); setHasKey(true); } };
+  const saveKey = async () => { if (key.trim()) { await secrets.set(`key:${p.id}`, key.trim()); setKey(''); setHasKey(true); } };
   const getK = async () => { await saveKey(); return (await secrets.get(`key:${p.id}`)) ?? ''; };
+  const test = async () => { setBusy('test'); setStatus(null); try { setStatus({ ok: true, text: await testConnection(p, await getK(), appFetch) }); } catch (e) { setStatus({ ok: false, text: humanError(e) }); } setBusy(''); };
+  const loadModels = async () => { setBusy('models'); try { const m = await listModels(p, await getK(), appFetch); set({ models: m, model: p.model || m[0] || '' }); setStatus({ ok: true, text: `Загружено моделей: ${m.length}` }); } catch (e) { Alert.alert('Ошибка', humanError(e)); } setBusy(''); };
+  const insecure = p.baseUrl.startsWith('http://') && !/\/\/(localhost|127\.|10\.|192\.168\.)/.test(p.baseUrl);
 
   return (
     <Screen>
-      <Stack.Screen options={{ title: p.name }} />
-      <Field label="Название" value={p.name} onChangeText={(v) => set({ name: v })} />
-      <Field label="Base URL" value={p.baseUrl} onChangeText={(v) => set({ baseUrl: v.trim() })} autoCapitalize="none" keyboardType="url" hint={p.baseUrl.startsWith('http://') && !/\/\/(localhost|127\.|10\.|192\.168\.)/.test(p.baseUrl) ? '⚠ Не HTTPS: ключ будет передан открытым текстом' : undefined} />
-      <Field label={`API Key ${hasKey ? '(сохранён в Secure Storage — введите новый, чтобы заменить)' : ''}`} value={key} onChangeText={setKey} secureTextEntry placeholder={presetOf(p.kind).keyHint} autoCapitalize="none" onEndEditing={saveKey} />
-      {hasKey && <Btn small kind="ghost" title="Удалить ключ" onPress={async () => { await secrets.del(`key:${p.id}`); setHasKey(false); }} />}
-      {p.kind === 'custom' && <>
-        <T size={13} color={c.sub}>Формат API</T>
-        <Segmented<ApiFormat> value={p.format} onChange={(v) => set({ format: v })} options={[{ value: 'openai', label: 'OpenAI' }, { value: 'anthropic', label: 'Anthropic' }, { value: 'gemini', label: 'Gemini' }]} />
-      </>}
-      <Row style={{ marginVertical: 8 }}>
-        <Btn icon="pulse-outline" title="Проверить" loading={busy === 'test'} onPress={async () => { setBusy('test'); setStatus(''); try { setStatus(await testConnection(p, await getK(), appFetch)); } catch (e) { setStatus('✕ ' + humanError(e)); } setBusy(''); }} />
-        <Btn kind="ghost" icon="list-outline" title="Загрузить модели" loading={busy === 'models'} disabled={!caps.listModels} onPress={async () => { setBusy('models'); try { const m = await listModels(p, await getK(), appFetch); set({ models: m, model: p.model || m[0] || '' }); setStatus(`Загружено моделей: ${m.length}`); } catch (e) { Alert.alert('Ошибка', humanError(e)); } setBusy(''); }} />
-      </Row>
-      {status ? <FadeIn><Card><T size={13} color={status.startsWith('✕') ? c.danger : c.ok}>{status}</T></Card></FadeIn> : null}
+      <Stack.Screen options={{ title: '' }} />
+      <FadeIn>
+        <View style={{ alignItems: 'center', paddingVertical: 8, marginBottom: 12 }}>
+          <View style={{ width: 72, height: 72, borderRadius: 22, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
+            <Ionicons name={PROVIDER_ICON(p.kind)} size={34} color={c.onAccent} />
+          </View>
+          <T size={22} bold>{p.name}</T>
+          <T size={13} color={c.sub}>{preset.label} · {PROVIDER_BLURB[p.kind]}</T>
+          <Row style={{ marginTop: 10, gap: 6 }}>
+            {active ? <Pill label="по умолчанию" tone="accent" /> : null}
+            <Pill label={hasKey ? 'ключ сохранён' : 'нет ключа'} tone={hasKey ? 'ok' : 'danger'} />
+            {status ? <Pill label={status.ok ? 'подключено' : 'ошибка'} tone={status.ok ? 'ok' : 'danger'} /> : null}
+          </Row>
+          {!active && <Btn small kind="ghost" title="Сделать по умолчанию" style={{ marginTop: 10 }} onPress={() => st.setSettings({ activeProviderId: p.id })} />}
+        </View>
+      </FadeIn>
 
-      <H>Модель</H>
-      <Dropdown label="Модель по умолчанию" value={p.model} searchable items={Array.from(new Set([...(p.model ? [p.model] : []), ...p.models])).map((m) => ({ value: m, label: m }))} onChange={(m) => set({ model: m })} placeholder={p.models.length ? 'Выберите модель' : 'Нажмите «Загрузить модели» или добавьте вручную'} />
-      <Row>
-        <Field value={manual} onChangeText={setManual} placeholder="Добавить модель вручную" autoCapitalize="none" />
-        <Btn small title="+" onPress={() => { if (manual.trim()) { set({ models: Array.from(new Set([...p.models, manual.trim()])), model: manual.trim() }); setManual(''); } }} style={{ marginBottom: 12 }} />
-      </Row>
+      <FadeIn index={1}>
+        <Section title="Подключение" icon="link-outline">
+          <Field label="Название" value={p.name} onChangeText={(v) => set({ name: v })} />
+          <Field label={hasKey ? 'API-ключ (сохранён — введите новый, чтобы заменить)' : 'API-ключ'} value={key} onChangeText={setKey} secureTextEntry placeholder={preset.keyHint} autoCapitalize="none" onEndEditing={saveKey} />
+          <Field label="Base URL" value={p.baseUrl} onChangeText={(v) => set({ baseUrl: v.trim() })} autoCapitalize="none" keyboardType="url" hint={insecure ? '⚠ Не HTTPS: ключ будет передан открытым текстом' : undefined} />
+          {p.kind === 'custom' && <>
+            <T size={13} color={c.sub}>Формат API</T>
+            <Segmented<ApiFormat> value={p.format} onChange={(v) => set({ format: v })} options={[{ value: 'openai', label: 'OpenAI' }, { value: 'anthropic', label: 'Anthropic' }, { value: 'gemini', label: 'Gemini' }]} />
+          </>}
+          <Row style={{ marginBottom: 10 }}>
+            <Btn icon="pulse-outline" title="Проверить" loading={busy === 'test'} onPress={test} style={{ flex: 1 }} />
+            {hasKey && <Btn kind="ghost" icon="trash-outline" onPress={() => confirm('Удалить ключ?', p.name, async () => { await secrets.del(`key:${p.id}`); setHasKey(false); })} />}
+          </Row>
+          {status ? <T size={13} color={status.ok ? c.ok : c.danger} style={{ marginBottom: 10 }}>{status.text}</T> : null}
+        </Section>
+      </FadeIn>
 
-      {(p.kind === 'opencode-go' || p.kind === 'opencode-zen') && <OpenCodePanel prov={p} />}
+      <FadeIn index={2}>
+        <Section title="Модель" icon="hardware-chip-outline" right={<T size={12} color={c.dim}>{p.models.length}</T>}>
+          <Dropdown label="Модель по умолчанию" value={p.model} searchable items={Array.from(new Set([...(p.model ? [p.model] : []), ...p.models])).map((m) => ({ value: m, label: m }))} onChange={(m) => set({ model: m })} placeholder={p.models.length ? 'Выберите модель' : 'Загрузите список или добавьте вручную'} />
+          <Btn kind="ghost" icon="cloud-download-outline" title="Загрузить список моделей" loading={busy === 'models'} disabled={!caps.listModels} onPress={loadModels} style={{ marginBottom: 10 }} />
+          <Row style={{ alignItems: 'flex-start' }}>
+            <View style={{ flex: 1 }}><Field value={manual} onChangeText={setManual} placeholder="Добавить ID модели вручную" autoCapitalize="none" /></View>
+            <Btn icon="add" onPress={() => { const m = manual.trim(); if (m) { set({ models: Array.from(new Set([...p.models, m])), model: m }); setManual(''); } }} />
+          </Row>
+          <NumField label="Макс. контекст (токены)" value={p.maxContext} step={1024} min={512} max={2000000} onChange={(v) => set({ maxContext: v })} />
+          <NumField label="Макс. токенов ответа" value={p.params.maxTokens} step={50} min={16} max={64000} onChange={(v) => setP('maxTokens', v)} />
+          <Toggle label="Streaming" hint="Ответ печатается по мере генерации" value={p.stream} onChange={(v) => set({ stream: v })} />
+        </Section>
+      </FadeIn>
 
-      <H>Генерация</H>
-      <NumField label="Макс. контекст (токены)" value={p.maxContext} step={1024} min={512} max={2000000} onChange={(v) => set({ maxContext: v })} />
-      <NumField label="Макс. токенов ответа" value={p.params.maxTokens} step={50} min={16} max={64000} onChange={(v) => setP('maxTokens', v)} />
-      <NumField label="Temperature" value={p.params.temperature} step={0.05} min={0} max={2} onChange={(v) => setP('temperature', v)} />
-      <NumField label="Top P" value={p.params.topP} step={0.01} min={0} max={1} onChange={(v) => setP('topP', v)} />
-      <NumField label={`Top K${caps.topK ? '' : ' (не поддерживается)'}`} value={p.params.topK} min={0} max={500} onChange={(v) => setP('topK', v)} />
-      <NumField label={`Frequency Penalty${caps.frequencyPenalty ? '' : ' (не поддерживается)'}`} value={p.params.frequencyPenalty} step={0.05} min={-2} max={2} onChange={(v) => setP('frequencyPenalty', v)} />
-      <NumField label={`Presence Penalty${caps.presencePenalty ? '' : ' (не поддерживается)'}`} value={p.params.presencePenalty} step={0.05} min={-2} max={2} onChange={(v) => setP('presencePenalty', v)} />
-      <NumField label={`Repetition Penalty${caps.repetitionPenalty ? '' : ' (не поддерживается)'}`} value={p.params.repetitionPenalty} step={0.01} min={0.5} max={2} onChange={(v) => setP('repetitionPenalty', v)} />
-      <Field label="Stop sequences (через |)" value={p.params.stop.join('|')} onChangeText={(v) => setP('stop', v.split('|').filter(Boolean))} />
-      <Toggle label="Streaming" value={p.stream} onChange={(v) => set({ stream: v })} />
-      <Field label="Доп. параметры тела запроса (JSON)" multiline value={p.extraBody} onChangeText={(v) => set({ extraBody: v })} autoCapitalize="none" hint={p.extraBody && safeJson(p.extraBody, null) === null ? '⚠ Невалидный JSON — будет проигнорирован' : 'Например {"reasoning": {"effort": "low"}}'} />
-      <Field label="Доп. заголовки (JSON)" multiline value={p.extraHeaders} onChangeText={(v) => set({ extraHeaders: v })} autoCapitalize="none" />
-      <Row style={{ marginTop: 16 }}>
-        <Btn title="Сделать активным" onPress={() => st.setSettings({ activeProviderId: p.id })} disabled={st.settings.activeProviderId === p.id} />
-        <Btn kind="danger" title="Удалить" onPress={() => confirm('Удалить подключение?', p.name, async () => { await secrets.del(`key:${p.id}`); st.del('providers', p.id); router.back(); })} />
-      </Row>
+      {isOC && <FadeIn index={3}><Section title="Подписка OpenCode Go и лимиты" icon="flash-outline"><OpenCodePanel prov={p} /></Section></FadeIn>}
+
+      <FadeIn index={4}>
+        <Section title="Параметры генерации" icon="options-outline" initiallyOpen={false}>
+          <NumField label="Temperature" value={p.params.temperature} step={0.05} min={0} max={2} onChange={(v) => setP('temperature', v)} />
+          <NumField label="Top P" value={p.params.topP} step={0.01} min={0} max={1} onChange={(v) => setP('topP', v)} />
+          <NumField label={`Top K${caps.topK ? '' : ' — не поддерживается'}`} value={p.params.topK} min={0} max={500} onChange={(v) => setP('topK', v)} />
+          <NumField label={`Frequency Penalty${caps.frequencyPenalty ? '' : ' — не поддерживается'}`} value={p.params.frequencyPenalty} step={0.05} min={-2} max={2} onChange={(v) => setP('frequencyPenalty', v)} />
+          <NumField label={`Presence Penalty${caps.presencePenalty ? '' : ' — не поддерживается'}`} value={p.params.presencePenalty} step={0.05} min={-2} max={2} onChange={(v) => setP('presencePenalty', v)} />
+          <NumField label={`Repetition Penalty${caps.repetitionPenalty ? '' : ' — не поддерживается'}`} value={p.params.repetitionPenalty} step={0.01} min={0.5} max={2} onChange={(v) => setP('repetitionPenalty', v)} />
+          <Field label="Stop sequences (через |)" value={p.params.stop.join('|')} onChangeText={(v) => setP('stop', v.split('|').filter(Boolean))} />
+        </Section>
+      </FadeIn>
+
+      <FadeIn index={5}>
+        <Section title="Дополнительно" icon="construct-outline" initiallyOpen={false}>
+          <Field label="Доп. параметры тела запроса (JSON)" multiline value={p.extraBody} onChangeText={(v) => set({ extraBody: v })} autoCapitalize="none" hint={p.extraBody && safeJson(p.extraBody, null) === null ? '⚠ Невалидный JSON — будет проигнорирован' : 'Например {"reasoning": {"effort": "low"}}'} />
+          <Field label="Доп. заголовки (JSON)" multiline value={p.extraHeaders} onChangeText={(v) => set({ extraHeaders: v })} autoCapitalize="none" />
+          <Btn kind="danger" icon="trash-outline" title="Удалить подключение" style={{ marginBottom: 10 }} onPress={() => confirm('Удалить подключение?', p.name, async () => { await secrets.del(`key:${p.id}`); st.del('providers', p.id); router.back(); })} />
+        </Section>
+      </FadeIn>
     </Screen>
   );
 }

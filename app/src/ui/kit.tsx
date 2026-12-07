@@ -245,3 +245,38 @@ export function Dropdown<V extends string>({ label, value, items, onChange, plac
     </View>
   );
 }
+
+/** Collapsible section with smooth expand/collapse. */
+export function Section({ title, icon, children, initiallyOpen = true, right }: { title: string; icon?: keyof typeof Ionicons.glyphMap; children: React.ReactNode; initiallyOpen?: boolean; right?: React.ReactNode }) {
+  const { c } = useTheme();
+  const [open, setOpen] = useState(initiallyOpen);
+  const rot = React.useRef(new Animated.Value(initiallyOpen ? 1 : 0)).current;
+  const toggle = () => {
+    animateLayout();
+    Animated.timing(rot, { toValue: open ? 0 : 1, duration: 200, useNativeDriver: true }).start();
+    setOpen(!open);
+  };
+  return (
+    <View style={{ backgroundColor: c.card, borderColor: c.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 18, marginBottom: 12, overflow: 'hidden' }}>
+      <Pressable onPress={toggle} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, backgroundColor: pressed ? c.card2 : 'transparent' })}>
+        {icon ? <Ionicons name={icon} size={18} color={c.text} /> : null}
+        <T bold style={{ flex: 1 }}>{title}</T>
+        {right}
+        <Animated.View style={{ transform: [{ rotate: rot.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }) }] }}>
+          <Ionicons name="chevron-down" size={18} color={c.sub} />
+        </Animated.View>
+      </Pressable>
+      {open ? <View style={{ paddingHorizontal: 14, paddingBottom: 6 }}>{children}</View> : null}
+    </View>
+  );
+}
+
+export function Pill({ label, tone = 'sub' }: { label: string; tone?: 'ok' | 'danger' | 'sub' | 'accent' }) {
+  const { c, fs } = useTheme();
+  const col = tone === 'ok' ? c.ok : tone === 'danger' ? c.danger : tone === 'accent' ? c.text : c.sub;
+  return (
+    <View style={{ borderWidth: 1, borderColor: col, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
+      <Text style={{ color: col, fontSize: fs(11), fontWeight: '600' }}>{label}</Text>
+    </View>
+  );
+}

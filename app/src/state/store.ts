@@ -7,7 +7,7 @@ import { sessionId, uid } from '../core/util';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark', fontScale: 1, bubbleStyle: 'bubbles', showAvatars: true, allowHtml: true, userName: 'User',
-  charsPerToken: 3.5, summarizeEvery: 0, autoTrim: true, chubNsfw: false, serverUrl: '', opencodeUsageUrl: '',
+  charsPerToken: 3.5, summarizeEvery: 0, autoTrim: true, chubNsfw: false, serverUrl: '', opencodeUsageUrl: '', promptCache: true,
 };
 
 type Coll = 'characters' | 'personas' | 'lorebooks' | 'presets' | 'providers' | 'chats' | 'regex';

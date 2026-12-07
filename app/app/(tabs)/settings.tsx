@@ -1,11 +1,10 @@
 import React from 'react';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Avatar, Card, Dropdown, FadeIn, H, Row, Screen, T, useTheme } from '../../src/ui/kit';
 import { useStore } from '../../src/state/store';
 import { presetOf } from '../../src/core/providers';
-import { uid } from '../../src/core/util';
 import { PROVIDER_ICON } from '../../src/ui/providerIcon';
 
 const ITEMS: [string, string, string, keyof typeof Ionicons.glyphMap][] = [
@@ -23,16 +22,11 @@ export default function Settings() {
   const st = useStore();
   const persona = st.personas.find((p) => p.id === st.settings.activePersonaId) ?? st.personas[0];
   const activeProv = st.settings.activeProviderId ?? st.providers[0]?.id;
-  const newPersona = () => {
-    const p = { id: uid(), name: 'Новая персона', description: '', appearance: '', personality: '', biography: '', age: '', speakingStyle: '', extra: '' };
-    st.upsert('personas', p);
-    router.push(`/persona/${p.id}`);
-  };
   return (
     <Screen>
       {persona && (
         <FadeIn>
-          <Card onPress={() => router.push(`/persona/${persona.id}`)} style={{ padding: 18, borderRadius: 22 }}>
+          <Card onPress={() => router.push('/personas')} style={{ padding: 18, borderRadius: 22 }}>
             <Row style={{ gap: 16 }}>
               <Avatar uri={persona.avatar} name={persona.name} size={76} />
               <View style={{ flex: 1 }}>
@@ -40,24 +34,9 @@ export default function Settings() {
                 <T size={22} bold numberOfLines={1}>{persona.name}</T>
                 <T size={13} color={c.sub} numberOfLines={2}>{[persona.age && `${persona.age}`, persona.description || persona.personality].filter(Boolean).join(' · ') || 'Нажмите, чтобы описать себя для ролевой игры'}</T>
               </View>
-              <Ionicons name="create-outline" size={20} color={c.sub} />
+              <View style={{ alignItems: 'center' }}><Ionicons name="swap-horizontal" size={20} color={c.sub} /><T size={10} color={c.dim}>{st.personas.length}</T></View>
             </Row>
           </Card>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingVertical: 4, paddingHorizontal: 2 }}>
-            {st.personas.map((p) => {
-              const on = p.id === persona.id;
-              return (
-                <Pressable key={p.id} onPress={() => st.setSettings({ activePersonaId: p.id, userName: p.name })} onLongPress={() => router.push(`/persona/${p.id}`)} style={{ alignItems: 'center', width: 62 }}>
-                  <View style={{ borderWidth: 2, borderColor: on ? c.text : 'transparent', borderRadius: 22, padding: 2 }}><Avatar uri={p.avatar} name={p.name} size={50} /></View>
-                  <T size={11} numberOfLines={1} color={on ? c.text : c.sub}>{p.name}</T>
-                </Pressable>
-              );
-            })}
-            <Pressable onPress={newPersona} style={{ alignItems: 'center', width: 62 }}>
-              <View style={{ width: 54, height: 54, borderRadius: 22, borderWidth: 1, borderStyle: 'dashed', borderColor: c.dim, alignItems: 'center', justifyContent: 'center' }}><Ionicons name="add" size={24} color={c.sub} /></View>
-              <T size={11} color={c.sub}>Новая</T>
-            </Pressable>
-          </ScrollView>
         </FadeIn>
       )}
 
@@ -90,7 +69,7 @@ export default function Settings() {
           </Card>
         </FadeIn>
       ))}
-      <T color={c.dim} size={12} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.1 · данные хранятся локально, ключи — в Secure Storage</T>
+      <T color={c.dim} size={12} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.2 · данные хранятся локально, ключи — в Secure Storage</T>
     </Screen>
   );
 }

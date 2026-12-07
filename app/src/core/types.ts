@@ -189,6 +189,7 @@ export interface UsageRecord {
   model: string;
   promptTokens: number;
   completionTokens: number;
+  cachedTokens?: number;
   ok: boolean;
   error?: string;
   ms: number;
@@ -210,4 +211,5 @@ export interface AppSettings {
   chubNsfw: boolean;
   serverUrl: string;
   opencodeUsageUrl: string;
+  promptCache: boolean;
 }

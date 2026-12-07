@@ -51,7 +51,6 @@ export function OpenCodePanel({ prov }: { prov: ProviderConfig }) {
   const subLabel = { active: 'Активна (модели доступны)', inactive: 'Неактивна или лимит исчерпан', unknown: NA }[status?.subscription ?? 'unknown'];
   return (
     <FadeIn>
-      <H>OpenCode Go — подписка</H>
       <Card>
         <T>Авторизация: <T bold color={status?.auth === 'ok' ? c.ok : status?.auth === 'unknown' ? c.sub : c.danger}>{busy && !status ? '…' : authLabel}</T></T>
         <T>Подписка: <T bold>{subLabel}</T></T>

@@ -74,7 +74,7 @@ export function buildFor(chat: Chat, opts: { speaker?: Character; continueText?:
   const out = buildPrompt({
     chat, characters: chars, speaker, persona, userName: s.settings.userName, preset, lorebooks: s.lorebooks, regex: s.regex,
     maxContext: prov?.maxContext ?? 8192, maxResponse: params.maxTokens, charsPerToken: s.settings.charsPerToken,
-    continueText: opts.continueText, upToIndex: opts.upToIndex,
+    continueText: opts.continueText, upToIndex: opts.upToIndex, cacheFriendly: s.settings.promptCache,
   });
   return { ...out, speaker };
 }
@@ -150,7 +150,7 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
     text = text.replace(new RegExp(`^\\s*${built.speaker.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s*`), '');
     write(text, true);
     getState().setHeaders(prov.id, res.headers);
-    getState().addUsage({ at: Date.now(), providerId: prov.id, model, promptTokens: res.promptTokens ?? built.totalTokens, completionTokens: res.completionTokens ?? Math.ceil(res.text.length / s.settings.charsPerToken), ok: true, ms: Date.now() - started });
+    getState().addUsage({ at: Date.now(), providerId: prov.id, model, promptTokens: res.promptTokens ?? built.totalTokens, completionTokens: res.completionTokens ?? Math.ceil(res.text.length / s.settings.charsPerToken), cachedTokens: res.cachedTokens, ok: true, ms: Date.now() - started });
     maybeSummarize(chatId).catch(() => {});
     return null;
   } catch (e: any) {

@@ -22,6 +22,7 @@ export default function Appearance() {
       <Field label="Имя пользователя по умолчанию" value={s.userName} onChangeText={(v) => set({ userName: v })} />
       <H>Токенизация и память</H>
       <NumField label="Символов на токен (оценка)" value={s.charsPerToken} step={0.1} min={1} max={8} onChange={(v) => set({ charsPerToken: v })} hint="≈4 для английского, ≈2.5–3.5 для русского. Точные значения берутся из ответа API, если он их сообщает." />
+      <Toggle label="Кэширование промпта" hint="Начало запроса остаётся байт-в-байт одинаковым от хода к ходу: сработавший лор и память идут после истории, история обрезается шагами по 10 сообщений, для Claude ставятся метки cache_control. Кэш провайдера срабатывает → дешевле и быстрее." value={s.promptCache} onChange={(v) => set({ promptCache: v })} />
       <NumField label="Автосуммаризация каждые N сообщений (0 = выкл)" value={s.summarizeEvery} min={0} max={500} step={10} onChange={(v) => set({ summarizeEvery: v })} />
       <Toggle label="Автоматически сокращать старые сообщения" hint="Старые сообщения отбрасываются, чтобы уложиться в контекст (закреплённые остаются)" value={s.autoTrim} onChange={(v) => set({ autoTrim: v })} />
       <T size={12} color={c.dim}>Все изменения сохраняются автоматически.</T>

@@ -20,7 +20,7 @@ export interface ChatRequest {
   onToken?: (delta: string, full: string) => void;
 }
 
-export interface ChatResult { text: string; promptTokens?: number; completionTokens?: number; headers: Record<string, string>; finishReason?: string }
+export interface ChatResult { text: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; headers: Record<string, string>; finishReason?: string }
 
 export type FetchFn = (url: string, init: any) => Promise<any>;
 
@@ -139,11 +139,36 @@ const isOpenCode = (cfg: ProviderConfig) => cfg.kind === 'opencode-go' || cfg.ki
 
 const trimUrl = (u: string) => u.replace(/\/+$/, '');
 
+/** Leading system messages (stable prefix) vs the rest; later system messages become bracketed notes in user turns. */
+export function splitSystem(msgs: ChatMsg[]) {
+  let i = 0;
+  while (i < msgs.length && msgs[i].role === 'system') i++;
+  const system = msgs.slice(0, i).map((m) => m.content).join('\n\n');
+  const rest = msgs.slice(i).map((m) => (m.role === 'system' ? { role: 'user' as const, content: `[System note: ${m.content}]` } : m as { role: 'user' | 'assistant'; content: string }));
+  return { system, rest };
+}
+
+const cachedFromUsage = (u: any): number | undefined =>
+  u ? (u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens ?? u.cache_read_input_tokens ?? undefined) : undefined;
+
+/** OpenRouter → Claude models: explicit cache_control breakpoints (system + last stable message). */
+function openRouterCacheMarks(cfg: ProviderConfig, model: string, messages: any[]) {
+  if (cfg.kind !== 'openrouter' || !/^anthropic\//i.test(model)) return messages;
+  const mark = (m: any) => ({ ...m, content: [{ type: 'text', text: m.content, cache_control: { type: 'ephemeral' } }] });
+  const out = [...messages];
+  let lastSys = -1;
+  for (let i = 0; i < out.length && out[i].role === 'system'; i++) lastSys = i;
+  if (lastSys >= 0) out[lastSys] = mark(out[lastSys]);
+  const stable = out.length - 2; // message before the newest turn
+  if (stable > lastSys && stable >= 0) out[stable] = mark(out[stable]);
+  return out;
+}
+
 // ---------- OpenAI-compatible ----------
 export function buildOpenAIBody(cfg: ProviderConfig, req: ChatRequest) {
   const caps = presetOf(cfg.kind).caps;
   const p = req.params;
-  const body: any = { model: req.model, messages: req.messages.map(({ role, content }) => ({ role, content })), stream: req.stream, max_tokens: p.maxTokens, temperature: p.temperature, top_p: p.topP };
+  const body: any = { model: req.model, messages: openRouterCacheMarks(cfg, req.model, req.messages.map(({ role, content }) => ({ role, content }))), stream: req.stream, max_tokens: p.maxTokens, temperature: p.temperature, top_p: p.topP };
   if (caps.frequencyPenalty && p.frequencyPenalty) body.frequency_penalty = p.frequencyPenalty;
   if (caps.presencePenalty && p.presencePenalty) body.presence_penalty = p.presencePenalty;
   if (caps.topK && p.topK > 0) body.top_k = p.topK;
@@ -164,9 +189,9 @@ const openaiAdapter: Adapter = {
     if (!req.stream) {
       const j = await res.json();
       const text = j.choices?.[0]?.message?.content ?? j.choices?.[0]?.text ?? '';
-      return { text, promptTokens: j.usage?.prompt_tokens, completionTokens: j.usage?.completion_tokens, headers: h, finishReason: j.choices?.[0]?.finish_reason };
+      return { text, promptTokens: j.usage?.prompt_tokens, completionTokens: j.usage?.completion_tokens, cachedTokens: cachedFromUsage(j.usage), headers: h, finishReason: j.choices?.[0]?.finish_reason };
     }
-    let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined;
+    let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined, cached: number | undefined;
     for await (const data of sseEvents(res)) {
       if (data === '[DONE]') break;
       const j = safeJson<any>(data, null);
@@ -174,10 +199,10 @@ const openaiAdapter: Adapter = {
       if (j.error) throw new ApiError(500, j.error.message ?? String(j.error), 'other');
       const d = j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.text ?? '';
       if (j.choices?.[0]?.finish_reason) fr = j.choices[0].finish_reason;
-      if (j.usage) { pt = j.usage.prompt_tokens; ct = j.usage.completion_tokens; }
+      if (j.usage) { pt = j.usage.prompt_tokens; ct = j.usage.completion_tokens; cached = cachedFromUsage(j.usage); }
       if (d) { text += d; req.onToken?.(d, text); }
     }
-    return { text, promptTokens: pt, completionTokens: ct, headers: h, finishReason: fr };
+    return { text, promptTokens: pt, completionTokens: ct, cachedTokens: cached, headers: h, finishReason: fr };
   },
   async listModels(cfg, key, f) {
     const headers = baseHeaders(cfg);
@@ -192,18 +217,23 @@ const openaiAdapter: Adapter = {
 
 // ---------- Anthropic Messages ----------
 export function buildAnthropicBody(cfg: ProviderConfig, req: ChatRequest) {
-  const system = req.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
-  const msgs: { role: 'user' | 'assistant'; content: string }[] = [];
-  for (const m of req.messages) {
-    if (m.role === 'system') continue;
+  const { system, rest } = splitSystem(req.messages);
+  const msgs: { role: 'user' | 'assistant'; content: any }[] = [];
+  for (const m of rest) {
     const last = msgs[msgs.length - 1];
     if (last && last.role === m.role) last.content += '\n\n' + m.content; // API requires alternation
     else msgs.push({ role: m.role, content: m.content });
   }
   if (!msgs.length || msgs[0].role !== 'user') msgs.unshift({ role: 'user', content: '[Start]' });
+  // Prompt caching (Anthropic API only): breakpoint on the system prompt and on the last stable message.
+  const useCache = cfg.kind === 'anthropic';
+  if (useCache && msgs.length >= 3) {
+    const i = msgs.length - 2;
+    msgs[i] = { ...msgs[i], content: [{ type: 'text', text: msgs[i].content, cache_control: { type: 'ephemeral' } }] };
+  }
   const p = req.params;
   const body: any = { model: req.model, max_tokens: p.maxTokens, messages: msgs, stream: req.stream, temperature: Math.min(1, p.temperature) };
-  if (system) body.system = system;
+  if (system) body.system = useCache ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system;
   if (p.topK > 0) body.top_k = p.topK;
   else if (p.topP < 1) body.top_p = p.topP; // newer models reject temperature+top_p together only when both non-default; keep one
   if (p.stop.length) body.stop_sequences = p.stop;
@@ -220,18 +250,18 @@ const anthropicAdapter: Adapter = {
     if (!req.stream) {
       const j = await res.json();
       const text = (j.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
-      return { text, promptTokens: j.usage?.input_tokens, completionTokens: j.usage?.output_tokens, headers: h, finishReason: j.stop_reason };
+      return { text, promptTokens: j.usage?.input_tokens, completionTokens: j.usage?.output_tokens, cachedTokens: j.usage?.cache_read_input_tokens, headers: h, finishReason: j.stop_reason };
     }
-    let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined;
+    let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined, cached: number | undefined;
     for await (const data of sseEvents(res)) {
       const j = safeJson<any>(data, null);
       if (!j) continue;
       if (j.type === 'error') throw new ApiError(529, j.error?.message ?? 'stream error', 'other');
-      if (j.type === 'message_start') pt = j.message?.usage?.input_tokens;
+      if (j.type === 'message_start') { pt = j.message?.usage?.input_tokens; cached = j.message?.usage?.cache_read_input_tokens; }
       if (j.type === 'message_delta') { ct = j.usage?.output_tokens; fr = j.delta?.stop_reason; }
       if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') { text += j.delta.text; req.onToken?.(j.delta.text, text); }
     }
-    return { text, promptTokens: pt, completionTokens: ct, headers: h, finishReason: fr };
+    return { text, promptTokens: pt, completionTokens: ct, cachedTokens: cached, headers: h, finishReason: fr };
   },
   async listModels(cfg, key, f) {
     const res = await f(`${trimUrl(cfg.baseUrl)}/models?limit=100`, { headers: { ...baseHeaders(cfg), 'anthropic-version': '2023-06-01', 'x-api-key': key } });
@@ -243,10 +273,9 @@ const anthropicAdapter: Adapter = {
 
 // ---------- Google Gemini ----------
 export function buildGeminiBody(cfg: ProviderConfig, req: ChatRequest) {
-  const system = req.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+  const { system, rest } = splitSystem(req.messages);
   const contents: any[] = [];
-  for (const m of req.messages) {
-    if (m.role === 'system') continue;
+  for (const m of rest) {
     const role = m.role === 'assistant' ? 'model' : 'user';
     const last = contents[contents.length - 1];
     if (last && last.role === role) last.parts[0].text += '\n\n' + m.content;
@@ -274,18 +303,18 @@ const geminiAdapter: Adapter = {
     const pick = (j: any) => (j.candidates?.[0]?.content?.parts ?? []).map((x: any) => x.text ?? '').join('');
     if (!req.stream) {
       const j = await res.json();
-      return { text: pick(j), promptTokens: j.usageMetadata?.promptTokenCount, completionTokens: j.usageMetadata?.candidatesTokenCount, headers: h, finishReason: j.candidates?.[0]?.finishReason };
+      return { text: pick(j), promptTokens: j.usageMetadata?.promptTokenCount, completionTokens: j.usageMetadata?.candidatesTokenCount, cachedTokens: j.usageMetadata?.cachedContentTokenCount, headers: h, finishReason: j.candidates?.[0]?.finishReason };
     }
-    let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined;
+    let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined, cached: number | undefined;
     for await (const data of sseEvents(res)) {
       const j = safeJson<any>(data, null);
       if (!j) continue;
       const d = pick(j);
-      if (j.usageMetadata) { pt = j.usageMetadata.promptTokenCount; ct = j.usageMetadata.candidatesTokenCount; }
+      if (j.usageMetadata) { pt = j.usageMetadata.promptTokenCount; ct = j.usageMetadata.candidatesTokenCount; cached = j.usageMetadata.cachedContentTokenCount; }
       if (j.candidates?.[0]?.finishReason) fr = j.candidates[0].finishReason;
       if (d) { text += d; req.onToken?.(d, text); }
     }
-    return { text, promptTokens: pt, completionTokens: ct, headers: h, finishReason: fr };
+    return { text, promptTokens: pt, completionTokens: ct, cachedTokens: cached, headers: h, finishReason: fr };
   },
   async listModels(cfg, key, f) {
     const res = await f(`${trimUrl(cfg.baseUrl)}/models?pageSize=200`, { headers: { ...baseHeaders(cfg), 'x-goog-api-key': key } });

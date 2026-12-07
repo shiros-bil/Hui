@@ -137,7 +137,7 @@ test('providers: capability-aware bodies and session header', () => {
   const orr = buildOpenAIBody(newProvider('openrouter'), { messages: [], params: { ...DEFAULT_PARAMS, topK: 40, repetitionPenalty: 1.1 }, model: 'm', stream: false, kind: 'chat' });
   assert.equal(orr.top_k, 40);
   const an = buildAnthropicBody(newProvider('anthropic'), { messages: [{ role: 'system', content: 'S' }, { role: 'assistant', content: 'a' }, { role: 'user', content: 'u1' }, { role: 'user', content: 'u2' }], params: DEFAULT_PARAMS, model: 'c', stream: false, kind: 'chat' });
-  assert.equal(an.system, 'S');
+  assert.equal(an.system[0].text, 'S');
   assert.equal(an.messages[0].role, 'user');
   assert.equal(an.messages[an.messages.length - 1].content, 'u1\n\nu2');
   const go = newProvider('opencode-go');
@@ -230,4 +230,35 @@ test('chub: details API first, PNG fallback, lorebook from definition', async ()
   const png = characterToPng(blankCharacter({ name: 'P' }), base64ToBytes(BLANK_PNG_B64));
   const f2 = async (url: string) => (url.includes('charhub') ? { ok: true, status: 200, arrayBuffer: async () => png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) } : { ok: false, status: 500, json: async () => ({}) });
   assert.equal((await chubImportCharacter(node, f2)).name, 'P');
+});
+
+test('prompt cache: request prefix is byte-identical between turns (lore + memory + trimming)', () => {
+  const ch = blankCharacter({ id: 'a', name: 'Alice', description: 'desc' });
+  const lb = newLorebook({ name: 'w' });
+  lb.entries.push(newEntry({ keys: ['dragon'], content: 'Dragons are real' }), newEntry({ constant: true, content: 'World: Eyra' }));
+  const base: [string, string][] = Array.from({ length: 60 }, (_, i) => [i % 2 ? 'assistant' : 'user', `turn ${i} ` + 'y'.repeat(120)]);
+  const build = (msgs: [string, string][], summary = '') => buildPrompt({ chat: chatWith(msgs, { summary }), characters: [ch], speaker: ch, userName: 'U', preset: defaultPreset(), lorebooks: [{ ...lb, global: true }], regex: [], maxContext: 2400, maxResponse: 300, charsPerToken: 4, cacheFriendly: true });
+  const sameUntil = (a: string[], b: string[]) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return i; };
+  let prev = build(base);
+  let hits = 0, turns = 0;
+  for (let t = 0; t < 12; t++) {
+    const next: [string, string][] = [...base, ['user', `new ${t} ${t === 3 ? 'a dragon appears' : ''} ` + 'z'.repeat(100)], ['assistant', `reply ${t} ` + 'z'.repeat(100)]];
+    const cur = build(next, t % 3 === 0 ? `summary ${t}` : '');
+    const a = prev.messages.map((m) => JSON.stringify(m)), b = cur.messages.map((m) => JSON.stringify(m));
+    const histStartPrev = prev.sections.findIndex((s) => s.block.startsWith('История'));
+    const same = sameUntil(a, b);
+    // System prefix must always be identical; dynamic lore/memory never appear before history.
+    assert.ok(same >= histStartPrev, `turn ${t}: system prefix changed`);
+    assert.ok(!cur.messages.slice(0, cur.sections.findIndex((s) => s.block.startsWith('История'))).some((m) => /Dragons are real|summary/.test(m.content)));
+    assert.ok(cur.messages[0].content.length > 0 && cur.messages.some((m) => m.content.includes('World: Eyra')));
+    turns++;
+    if (same >= a.length - 4) hits++; // whole previous history reused
+    prev = cur;
+    base.push(...next.slice(base.length));
+  }
+  assert.ok(hits >= turns * 0.7, `history cache reuse too low: ${hits}/${turns}`);
+  // anthropic: later system notes do not leak into the system prompt
+  const an = buildAnthropicBody(newProvider('anthropic'), { messages: prev.messages, params: DEFAULT_PARAMS, model: 'c', stream: false, kind: 'chat' });
+  assert.ok(!JSON.stringify(an.system).includes('Dragons are real'));
+  assert.equal(an.system[0].cache_control.type, 'ephemeral');
 });
