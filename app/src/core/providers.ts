@@ -181,6 +181,9 @@ export function buildOpenAIBody(cfg: ProviderConfig, req: ChatRequest) {
   if (caps.repetitionPenalty && p.repetitionPenalty && p.repetitionPenalty !== 1) body.repetition_penalty = p.repetitionPenalty;
   if (p.stop.length) body.stop = p.stop.slice(0, 4);
   if (req.stream) body.stream_options = { include_usage: true };
+  // OpenCode routes reasoning models: low effort keeps hidden thinking short (measured: muse-spark 1310 → 449 reasoning
+  // tokens, glm-5.3 945 → 9) so the reply isn't starved by max_tokens. Override with extraBody {"reasoning_effort": …}.
+  if (cfg.kind === 'opencode-go' || cfg.kind === 'opencode-zen') body.reasoning_effort = 'low';
   return { ...body, ...safeJson<object>(cfg.extraBody, {}) };
 }
 
