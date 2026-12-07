@@ -58,7 +58,8 @@ export function stripThinking(t: string): string {
 /** For display: hide reasoning, or turn it into a collapsed <details> block. */
 export function formatThinking(t: string, show: boolean, streaming = false): string {
   if (!/<(think|thinking|reasoning)>/i.test(t)) return t;
-  if (!show) return stripThinking(t);
+  // Hidden thinking, unless it's all there is (e.g. the token limit ran out mid-reasoning): then show it.
+  if (!show && (streaming || stripThinking(t).trim())) return stripThinking(t);
   const box = (body: string, open: boolean) => `<details class="think"${open ? ' open' : ''}><summary>Мысли модели</summary>\n\n${body.trim()}\n\n</details>\n\n`;
   return t
     .replace(/<(think|thinking|reasoning)>([\s\S]*?)<\/\1>\s*/gi, (_m, _tag, body) => box(body, false))

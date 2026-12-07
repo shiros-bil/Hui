@@ -147,13 +147,17 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
       onToken: (_d, full) => write(prefix + full),
     }, appFetch);
     let text = prefix + res.text;
-    text = applyRegex(text, s.regex, 'ai', false);
+    // Regex scripts work on the visible answer only, so they can't cut into a <think> block.
+    const tm = text.match(/^(\s*<(think|thinking|reasoning)>[\s\S]*?<\/\2>\s*)([\s\S]*)$/i);
+    text = tm ? tm[1] + applyRegex(tm[3], s.regex, 'ai', false) : applyRegex(text, s.regex, 'ai', false);
     // Strip leading "Name:" the model sometimes adds in group chats.
     text = text.replace(new RegExp(`^\\s*${built.speaker.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s*`), '');
     write(text, true);
+    const visibleEmpty = !stripThinking(text).trim();
     getState().setHeaders(prov.id, res.headers);
     getState().addUsage({ at: Date.now(), providerId: prov.id, model, promptTokens: res.promptTokens ?? built.totalTokens, completionTokens: res.completionTokens ?? Math.ceil(res.text.length / s.settings.charsPerToken), cachedTokens: res.cachedTokens, ok: true, ms: Date.now() - started });
     maybeSummarize(chatId).catch(() => {});
+    if (visibleEmpty) return `Модель потратила весь лимит ответа (Max tokens = ${params.maxTokens}) на размышления и не успела ответить${res.finishReason ? ` (finish_reason: ${res.finishReason})` : ''}. Увеличьте «Макс. токенов ответа» в параметрах провайдера или чата (например, до 4000), либо выберите модель без reasoning. Размышления показаны в сообщении.`;
     return null;
   } catch (e: any) {
     const aborted = e?.name === 'AbortError' || ctl.signal.aborted;
