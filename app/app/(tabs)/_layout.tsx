@@ -10,7 +10,7 @@ const TABS: [string, string][] = [
 export default function TabsLayout() {
   const { c } = useTheme();
   return (
-    <Tabs tabBar={(p) => <TabBar {...p} />} screenOptions={{ headerStyle: { backgroundColor: c.bg }, headerTintColor: c.text, headerShadowVisible: false, sceneStyle: { backgroundColor: c.bg }, animation: 'shift' }}>
+    <Tabs tabBar={(p) => <TabBar {...p} />} screenOptions={{ headerStyle: { backgroundColor: c.bg }, headerTintColor: c.text, headerShadowVisible: false, sceneStyle: { backgroundColor: c.bg } }}>
       {TABS.map(([name, title]) => <Tabs.Screen key={name} name={name} options={{ title }} />)}
     </Tabs>
   );
