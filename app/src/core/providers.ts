@@ -1,0 +1,323 @@
+// Provider Adapter System. Chat engine talks only to `ChatRequest` -> adapter; adding a provider = adding a preset
+// (if it speaks an existing wire format) or a new adapter implementing `Adapter`.
+import type { ApiFormat, ProviderConfig, ProviderKind, SamplingParams } from './types';
+import { safeJson, uid } from './util';
+
+export const APP_USER_AGENT = 'ai-rp-studio/1.0';
+
+export interface ChatMsg { role: 'system' | 'user' | 'assistant'; content: string; name?: string }
+
+export type RequestKind = 'chat' | 'summary' | 'models' | 'test';
+
+export interface ChatRequest {
+  messages: ChatMsg[];
+  params: SamplingParams;
+  model: string;
+  stream: boolean;
+  kind: RequestKind;
+  sessionId?: string; // only sent for agent/chat requests where the provider uses it
+  signal?: AbortSignal;
+  onToken?: (delta: string, full: string) => void;
+}
+
+export interface ChatResult { text: string; promptTokens?: number; completionTokens?: number; headers: Record<string, string>; finishReason?: string }
+
+export type FetchFn = (url: string, init: any) => Promise<any>;
+
+export interface Capabilities { topK: boolean; repetitionPenalty: boolean; frequencyPenalty: boolean; presencePenalty: boolean; listModels: boolean; sessionHeader: boolean }
+
+export interface ProviderPreset { kind: ProviderKind; label: string; format: ApiFormat; baseUrl: string; caps: Capabilities; keyHint: string; defaultModel: string }
+
+const OAI: Capabilities = { topK: false, repetitionPenalty: false, frequencyPenalty: true, presencePenalty: true, listModels: true, sessionHeader: false };
+
+export const PRESETS: ProviderPreset[] = [
+  { kind: 'openai', label: 'OpenAI', format: 'openai', baseUrl: 'https://api.openai.com/v1', caps: OAI, keyHint: 'sk-...', defaultModel: 'gpt-4o-mini' },
+  { kind: 'openrouter', label: 'OpenRouter', format: 'openai', baseUrl: 'https://openrouter.ai/api/v1', caps: { ...OAI, topK: true, repetitionPenalty: true }, keyHint: 'sk-or-...', defaultModel: 'deepseek/deepseek-chat' },
+  { kind: 'anthropic', label: 'Anthropic Claude', format: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', caps: { topK: true, repetitionPenalty: false, frequencyPenalty: false, presencePenalty: false, listModels: true, sessionHeader: false }, keyHint: 'sk-ant-...', defaultModel: 'claude-sonnet-5-5' },
+  { kind: 'gemini', label: 'Google Gemini', format: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', caps: { topK: true, repetitionPenalty: false, frequencyPenalty: true, presencePenalty: true, listModels: true, sessionHeader: false }, keyHint: 'AIza...', defaultModel: 'gemini-2.5-flash' },
+  { kind: 'deepseek', label: 'DeepSeek', format: 'openai', baseUrl: 'https://api.deepseek.com/v1', caps: OAI, keyHint: 'sk-...', defaultModel: 'deepseek-chat' },
+  { kind: 'mistral', label: 'Mistral', format: 'openai', baseUrl: 'https://api.mistral.ai/v1', caps: OAI, keyHint: '', defaultModel: 'mistral-large-latest' },
+  { kind: 'groq', label: 'Groq', format: 'openai', baseUrl: 'https://api.groq.com/openai/v1', caps: OAI, keyHint: 'gsk_...', defaultModel: 'llama-3.3-70b-versatile' },
+  { kind: 'together', label: 'Together AI', format: 'openai', baseUrl: 'https://api.together.xyz/v1', caps: { ...OAI, topK: true, repetitionPenalty: true }, keyHint: '', defaultModel: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
+  { kind: 'siliconflow', label: 'SiliconFlow', format: 'openai', baseUrl: 'https://api.siliconflow.cn/v1', caps: { ...OAI, topK: true }, keyHint: 'sk-...', defaultModel: 'deepseek-ai/DeepSeek-V3' },
+  { kind: 'opencode-go', label: 'OpenCode Go', format: 'openai', baseUrl: 'https://opencode.ai/zen/go/v1', caps: { ...OAI, sessionHeader: true }, keyHint: 'ключ из opencode.ai (Go)', defaultModel: '' },
+  { kind: 'opencode-zen', label: 'OpenCode Zen', format: 'openai', baseUrl: 'https://opencode.ai/zen/v1', caps: { ...OAI, sessionHeader: true }, keyHint: 'ключ из opencode.ai (Zen)', defaultModel: '' },
+  { kind: 'custom', label: 'OpenAI-compatible (свой)', format: 'openai', baseUrl: 'http://192.168.0.2:5000/v1', caps: { ...OAI, topK: true, repetitionPenalty: true }, keyHint: 'если нужен', defaultModel: '' },
+];
+
+export const presetOf = (k: ProviderKind) => PRESETS.find((p) => p.kind === k) ?? PRESETS[PRESETS.length - 1];
+
+export const DEFAULT_PARAMS: SamplingParams = { temperature: 0.9, topP: 0.95, topK: 0, maxTokens: 600, frequencyPenalty: 0, presencePenalty: 0, repetitionPenalty: 1, stop: [] };
+
+export function newProvider(kind: ProviderKind): ProviderConfig {
+  const p = presetOf(kind);
+  return { id: uid(), name: p.label, kind, format: p.format, baseUrl: p.baseUrl, model: p.defaultModel, models: p.defaultModel ? [p.defaultModel] : [], maxContext: 16384, stream: true, params: { ...DEFAULT_PARAMS }, extraBody: '', extraHeaders: '' };
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public kind: 'auth' | 'quota' | 'rate' | 'model' | 'network' | 'other', public retryAfter?: number) { super(message); }
+}
+
+function classify(status: number, body: string): ApiError['kind'] {
+  const b = body.toLowerCase();
+  if (status === 401 || status === 403) return /quota|limit|subscription|credit/.test(b) ? 'quota' : 'auth';
+  if (status === 402) return 'quota';
+  if (status === 429) return /quota|limit exceeded|insufficient|usage limit/.test(b) && !/rate/.test(b) ? 'quota' : 'rate';
+  if (status === 404 || /model.*(not found|not available|does not exist)/.test(b)) return 'model';
+  return 'other';
+}
+
+export function humanError(e: unknown): string {
+  if (e instanceof ApiError) {
+    const pre = { auth: 'Ошибка авторизации (проверьте ключ / войдите снова)', quota: 'Лимит подписки или баланса исчерпан', rate: 'Слишком много запросов (rate limit)', model: 'Модель недоступна', network: 'Сетевая ошибка', other: 'Ошибка API' }[e.kind];
+    return `${pre} [${e.status}]${e.retryAfter ? `, повтор через ${e.retryAfter} c` : ''}: ${e.message}`;
+  }
+  if ((e as any)?.name === 'AbortError') return 'Генерация остановлена';
+  return String((e as any)?.message ?? e);
+}
+
+function headersToObj(h: any): Record<string, string> {
+  const o: Record<string, string> = {};
+  try { h?.forEach?.((v: string, k: string) => { o[k.toLowerCase()] = v; }); } catch { /* ignore */ }
+  return o;
+}
+
+async function ensureOk(res: any) {
+  if (res.ok) return;
+  let body = '';
+  try { body = await res.text(); } catch { /* ignore */ }
+  const h = headersToObj(res.headers);
+  const ra = Number(h['retry-after']) || undefined;
+  let msg = body;
+  const j = safeJson<any>(body, null);
+  if (j) msg = j.error?.message ?? j.message ?? j.error ?? body;
+  throw new ApiError(res.status, String(msg).slice(0, 500), classify(res.status, body), ra);
+}
+
+/** Incremental SSE reader over fetch streaming body; falls back to whole-text parsing. */
+export async function* sseEvents(res: any): AsyncGenerator<string> {
+  const reader = res.body?.getReader?.();
+  const decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder() : null;
+  let buf = '';
+  const flush = function* (final: boolean) {
+    const parts = buf.split(/\r?\n\r?\n/);
+    buf = final ? '' : parts.pop() ?? '';
+    for (const ev of parts) {
+      const data = ev.split(/\r?\n/).filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, '')).join('\n');
+      if (data) yield data;
+    }
+  };
+  if (!reader || !decoder) { buf = await res.text(); yield* flush(true); return; }
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    yield* flush(false);
+  }
+  buf += '\n\n';
+  yield* flush(true);
+}
+
+export interface Adapter {
+  chat(cfg: ProviderConfig, key: string, req: ChatRequest, f: FetchFn): Promise<ChatResult>;
+  listModels(cfg: ProviderConfig, key: string, f: FetchFn): Promise<string[]>;
+}
+
+function baseHeaders(cfg: ProviderConfig): Record<string, string> {
+  return { 'User-Agent': APP_USER_AGENT, 'Content-Type': 'application/json', ...safeJson<Record<string, string>>(cfg.extraHeaders, {}) };
+}
+
+/** Only agent/chat requests carry the session header, and only for providers that use it. */
+export function sessionHeaders(cfg: ProviderConfig, req: Pick<ChatRequest, 'kind' | 'sessionId'>): Record<string, string> {
+  return presetOf(cfg.kind).caps.sessionHeader && req.kind === 'chat' && req.sessionId ? { 'x-opencode-session': req.sessionId } : {};
+}
+
+const trimUrl = (u: string) => u.replace(/\/+$/, '');
+
+// ---------- OpenAI-compatible ----------
+export function buildOpenAIBody(cfg: ProviderConfig, req: ChatRequest) {
+  const caps = presetOf(cfg.kind).caps;
+  const p = req.params;
+  const body: any = { model: req.model, messages: req.messages.map(({ role, content }) => ({ role, content })), stream: req.stream, max_tokens: p.maxTokens, temperature: p.temperature, top_p: p.topP };
+  if (caps.frequencyPenalty && p.frequencyPenalty) body.frequency_penalty = p.frequencyPenalty;
+  if (caps.presencePenalty && p.presencePenalty) body.presence_penalty = p.presencePenalty;
+  if (caps.topK && p.topK > 0) body.top_k = p.topK;
+  if (caps.repetitionPenalty && p.repetitionPenalty && p.repetitionPenalty !== 1) body.repetition_penalty = p.repetitionPenalty;
+  if (p.stop.length) body.stop = p.stop.slice(0, 4);
+  if (req.stream) body.stream_options = { include_usage: true };
+  return { ...body, ...safeJson<object>(cfg.extraBody, {}) };
+}
+
+const openaiAdapter: Adapter = {
+  async chat(cfg, key, req, f) {
+    const headers: Record<string, string> = { ...baseHeaders(cfg), ...sessionHeaders(cfg, req) };
+    if (key) headers.Authorization = `Bearer ${key}`;
+    if (cfg.kind === 'openrouter') { headers['HTTP-Referer'] = 'https://github.com/ai-rp-studio'; headers['X-Title'] = 'AI RP Studio'; }
+    const res = await f(`${trimUrl(cfg.baseUrl)}/chat/completions`, { method: 'POST', headers, body: JSON.stringify(buildOpenAIBody(cfg, req)), signal: req.signal });
+    await ensureOk(res);
+    const h = headersToObj(res.headers);
+    if (!req.stream) {
+      const j = await res.json();
+      const text = j.choices?.[0]?.message?.content ?? j.choices?.[0]?.text ?? '';
+      return { text, promptTokens: j.usage?.prompt_tokens, completionTokens: j.usage?.completion_tokens, headers: h, finishReason: j.choices?.[0]?.finish_reason };
+    }
+    let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined;
+    for await (const data of sseEvents(res)) {
+      if (data === '[DONE]') break;
+      const j = safeJson<any>(data, null);
+      if (!j) continue;
+      if (j.error) throw new ApiError(500, j.error.message ?? String(j.error), 'other');
+      const d = j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.text ?? '';
+      if (j.choices?.[0]?.finish_reason) fr = j.choices[0].finish_reason;
+      if (j.usage) { pt = j.usage.prompt_tokens; ct = j.usage.completion_tokens; }
+      if (d) { text += d; req.onToken?.(d, text); }
+    }
+    return { text, promptTokens: pt, completionTokens: ct, headers: h, finishReason: fr };
+  },
+  async listModels(cfg, key, f) {
+    const headers = baseHeaders(cfg);
+    if (key) headers.Authorization = `Bearer ${key}`;
+    const res = await f(`${trimUrl(cfg.baseUrl)}/models`, { headers });
+    await ensureOk(res);
+    const j = await res.json();
+    const arr = Array.isArray(j) ? j : j.data ?? j.models ?? [];
+    return arr.map((m: any) => (typeof m === 'string' ? m : m.id ?? m.name)).filter(Boolean).sort();
+  },
+};
+
+// ---------- Anthropic Messages ----------
+export function buildAnthropicBody(cfg: ProviderConfig, req: ChatRequest) {
+  const system = req.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+  const msgs: { role: 'user' | 'assistant'; content: string }[] = [];
+  for (const m of req.messages) {
+    if (m.role === 'system') continue;
+    const last = msgs[msgs.length - 1];
+    if (last && last.role === m.role) last.content += '\n\n' + m.content; // API requires alternation
+    else msgs.push({ role: m.role, content: m.content });
+  }
+  if (!msgs.length || msgs[0].role !== 'user') msgs.unshift({ role: 'user', content: '[Start]' });
+  const p = req.params;
+  const body: any = { model: req.model, max_tokens: p.maxTokens, messages: msgs, stream: req.stream, temperature: Math.min(1, p.temperature) };
+  if (system) body.system = system;
+  if (p.topK > 0) body.top_k = p.topK;
+  else if (p.topP < 1) body.top_p = p.topP; // newer models reject temperature+top_p together only when both non-default; keep one
+  if (p.stop.length) body.stop_sequences = p.stop;
+  return { ...body, ...safeJson<object>(cfg.extraBody, {}) };
+}
+
+const anthropicAdapter: Adapter = {
+  async chat(cfg, key, req, f) {
+    const headers: Record<string, string> = { ...baseHeaders(cfg), ...sessionHeaders(cfg, req), 'anthropic-version': '2023-06-01', 'x-api-key': key };
+    const res = await f(`${trimUrl(cfg.baseUrl)}/messages`, { method: 'POST', headers, body: JSON.stringify(buildAnthropicBody(cfg, req)), signal: req.signal });
+    await ensureOk(res);
+    const h = headersToObj(res.headers);
+    if (!req.stream) {
+      const j = await res.json();
+      const text = (j.content ?? []).filter((c: any) => c.type === 'text').map((c: any) => c.text).join('');
+      return { text, promptTokens: j.usage?.input_tokens, completionTokens: j.usage?.output_tokens, headers: h, finishReason: j.stop_reason };
+    }
+    let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined;
+    for await (const data of sseEvents(res)) {
+      const j = safeJson<any>(data, null);
+      if (!j) continue;
+      if (j.type === 'error') throw new ApiError(529, j.error?.message ?? 'stream error', 'other');
+      if (j.type === 'message_start') pt = j.message?.usage?.input_tokens;
+      if (j.type === 'message_delta') { ct = j.usage?.output_tokens; fr = j.delta?.stop_reason; }
+      if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') { text += j.delta.text; req.onToken?.(j.delta.text, text); }
+    }
+    return { text, promptTokens: pt, completionTokens: ct, headers: h, finishReason: fr };
+  },
+  async listModels(cfg, key, f) {
+    const res = await f(`${trimUrl(cfg.baseUrl)}/models?limit=100`, { headers: { ...baseHeaders(cfg), 'anthropic-version': '2023-06-01', 'x-api-key': key } });
+    await ensureOk(res);
+    const j = await res.json();
+    return (j.data ?? []).map((m: any) => m.id).sort();
+  },
+};
+
+// ---------- Google Gemini ----------
+export function buildGeminiBody(cfg: ProviderConfig, req: ChatRequest) {
+  const system = req.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
+  const contents: any[] = [];
+  for (const m of req.messages) {
+    if (m.role === 'system') continue;
+    const role = m.role === 'assistant' ? 'model' : 'user';
+    const last = contents[contents.length - 1];
+    if (last && last.role === role) last.parts[0].text += '\n\n' + m.content;
+    else contents.push({ role, parts: [{ text: m.content }] });
+  }
+  if (!contents.length) contents.push({ role: 'user', parts: [{ text: '[Start]' }] });
+  const p = req.params;
+  const generationConfig: any = { temperature: p.temperature, topP: p.topP, maxOutputTokens: p.maxTokens };
+  if (p.topK > 0) generationConfig.topK = p.topK;
+  if (p.stop.length) generationConfig.stopSequences = p.stop.slice(0, 5);
+  if (p.frequencyPenalty) generationConfig.frequencyPenalty = p.frequencyPenalty;
+  if (p.presencePenalty) generationConfig.presencePenalty = p.presencePenalty;
+  const body: any = { contents, generationConfig, safetySettings: ['HARASSMENT', 'HATE_SPEECH', 'SEXUALLY_EXPLICIT', 'DANGEROUS_CONTENT'].map((c) => ({ category: `HARM_CATEGORY_${c}`, threshold: 'BLOCK_NONE' })) };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
+  return { ...body, ...safeJson<object>(cfg.extraBody, {}) };
+}
+
+const geminiAdapter: Adapter = {
+  async chat(cfg, key, req, f) {
+    const model = req.model.replace(/^models\//, '');
+    const url = `${trimUrl(cfg.baseUrl)}/models/${encodeURIComponent(model)}:${req.stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
+    const res = await f(url, { method: 'POST', headers: { ...baseHeaders(cfg), 'x-goog-api-key': key }, body: JSON.stringify(buildGeminiBody(cfg, req)), signal: req.signal });
+    await ensureOk(res);
+    const h = headersToObj(res.headers);
+    const pick = (j: any) => (j.candidates?.[0]?.content?.parts ?? []).map((x: any) => x.text ?? '').join('');
+    if (!req.stream) {
+      const j = await res.json();
+      return { text: pick(j), promptTokens: j.usageMetadata?.promptTokenCount, completionTokens: j.usageMetadata?.candidatesTokenCount, headers: h, finishReason: j.candidates?.[0]?.finishReason };
+    }
+    let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined;
+    for await (const data of sseEvents(res)) {
+      const j = safeJson<any>(data, null);
+      if (!j) continue;
+      const d = pick(j);
+      if (j.usageMetadata) { pt = j.usageMetadata.promptTokenCount; ct = j.usageMetadata.candidatesTokenCount; }
+      if (j.candidates?.[0]?.finishReason) fr = j.candidates[0].finishReason;
+      if (d) { text += d; req.onToken?.(d, text); }
+    }
+    return { text, promptTokens: pt, completionTokens: ct, headers: h, finishReason: fr };
+  },
+  async listModels(cfg, key, f) {
+    const res = await f(`${trimUrl(cfg.baseUrl)}/models?pageSize=200`, { headers: { ...baseHeaders(cfg), 'x-goog-api-key': key } });
+    await ensureOk(res);
+    const j = await res.json();
+    return (j.models ?? []).filter((m: any) => (m.supportedGenerationMethods ?? []).includes('generateContent')).map((m: any) => String(m.name).replace(/^models\//, '')).sort();
+  },
+};
+
+export const ADAPTERS: Record<ApiFormat, Adapter> = { openai: openaiAdapter, anthropic: anthropicAdapter, gemini: geminiAdapter };
+
+/** Some OpenCode models are served over the Anthropic Messages endpoint; pick by model name. */
+export function formatFor(cfg: ProviderConfig, model: string): ApiFormat {
+  if ((cfg.kind === 'opencode-go' || cfg.kind === 'opencode-zen') && /^(claude|minimax)/i.test(model)) return 'anthropic';
+  return cfg.format;
+}
+
+export async function runChat(cfg: ProviderConfig, key: string, req: ChatRequest, f: FetchFn): Promise<ChatResult> {
+  try {
+    return await ADAPTERS[formatFor(cfg, req.model)].chat(cfg, key, req, f);
+  } catch (e: any) {
+    if (e instanceof ApiError || e?.name === 'AbortError') throw e;
+    throw new ApiError(0, String(e?.message ?? e), 'network');
+  }
+}
+
+export async function listModels(cfg: ProviderConfig, key: string, f: FetchFn) {
+  return ADAPTERS[cfg.format].listModels(cfg, key, f);
+}
+
+/** Connection test: list models if supported, else a 1-token completion. */
+export async function testConnection(cfg: ProviderConfig, key: string, f: FetchFn): Promise<string> {
+  try {
+    const m = await listModels(cfg, key, f);
+    return `OK — доступно моделей: ${m.length}`;
+  } catch (e) {
+    if (e instanceof ApiError && e.kind === 'auth') throw e;
+    const r = await runChat(cfg, key, { messages: [{ role: 'user', content: 'Say OK' }], params: { ...cfg.params, maxTokens: 5 }, model: cfg.model, stream: false, kind: 'test' }, f);
+    return `OK — ответ модели: ${r.text.slice(0, 40)}`;
+  }
+}

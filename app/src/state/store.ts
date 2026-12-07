@@ -1,0 +1,86 @@
+// App state (zustand) backed by SQLite. Every mutation is persisted immediately (autosave).
+import { create } from 'zustand';
+import type { AppSettings, Character, Chat, Lorebook, Persona, PromptPreset, ProviderConfig, RegexScript, UsageRecord } from '../core/types';
+import { loadAll, put, remove, clearColl } from '../core/db';
+import { defaultPreset } from '../core/prompt';
+import { sessionId, uid } from '../core/util';
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'dark', fontScale: 1, bubbleStyle: 'bubbles', showAvatars: true, allowHtml: true, userName: 'User',
+  charsPerToken: 3.5, summarizeEvery: 0, autoTrim: true, chubNsfw: false, serverUrl: '', opencodeUsageUrl: '',
+};
+
+type Coll = 'characters' | 'personas' | 'lorebooks' | 'presets' | 'providers' | 'chats' | 'regex';
+interface Entity { id: string }
+
+interface State {
+  ready: boolean;
+  characters: Character[]; personas: Persona[]; lorebooks: Lorebook[]; presets: PromptPreset[];
+  providers: ProviderConfig[]; chats: Chat[]; regex: RegexScript[]; usage: UsageRecord[];
+  settings: AppSettings;
+  lastHeaders: Record<string, Record<string, string>>; // providerId -> last response headers
+  init(): void;
+  upsert<K extends Coll>(coll: K, item: State[K][number]): void;
+  del(coll: Coll, id: string): void;
+  setSettings(p: Partial<AppSettings>): void;
+  addUsage(u: UsageRecord): void;
+  setHeaders(providerId: string, h: Record<string, string>): void;
+  replaceAll(data: Partial<Pick<State, Coll>>): void;
+}
+
+export const useStore = create<State>((set, get) => ({
+  ready: false,
+  characters: [], personas: [], lorebooks: [], presets: [], providers: [], chats: [], regex: [], usage: [],
+  settings: DEFAULT_SETTINGS, lastHeaders: {},
+  init() {
+    const settings = { ...DEFAULT_SETTINGS, ...(loadAll<AppSettings>('settings')[0] ?? {}) };
+    let presets = loadAll<PromptPreset>('presets');
+    if (!presets.length) { const p = defaultPreset(); put('presets', p.id, p); presets = [p]; }
+    let personas = loadAll<Persona>('personas');
+    if (!personas.length) {
+      const p: Persona = { id: uid(), name: 'User', description: '', appearance: '', personality: '', biography: '', age: '', speakingStyle: '', extra: '', isDefault: true };
+      put('personas', p.id, p); personas = [p];
+    }
+    const chats = loadAll<Chat>('chats').map((c) => (c.sessionId ? c : { ...c, sessionId: sessionId() }));
+    set({
+      ready: true, settings, presets, personas, chats,
+      characters: loadAll<Character>('characters').sort((a, b) => b.updatedAt - a.updatedAt),
+      lorebooks: loadAll<Lorebook>('lorebooks'), providers: loadAll<ProviderConfig>('providers'),
+      regex: loadAll<RegexScript>('regex'), usage: loadAll<UsageRecord & { id: string }>('usage').sort((a, b) => b.at - a.at).slice(0, 500),
+    });
+  },
+  upsert(coll, item) {
+    const it = item as Entity & { updatedAt?: number };
+    if ('updatedAt' in it) it.updatedAt = Date.now();
+    put(coll, it.id, it);
+    const list = get()[coll] as Entity[];
+    const i = list.findIndex((x) => x.id === it.id);
+    const next = i >= 0 ? list.map((x) => (x.id === it.id ? it : x)) : [it, ...list];
+    set({ [coll]: next } as any);
+  },
+  del(coll, id) {
+    remove(coll, id);
+    set({ [coll]: (get()[coll] as Entity[]).filter((x) => x.id !== id) } as any);
+  },
+  setSettings(p) {
+    const s = { ...get().settings, ...p };
+    put('settings', 'main', s);
+    set({ settings: s });
+  },
+  addUsage(u) {
+    const id = uid();
+    put('usage', id, { ...u, id });
+    set({ usage: [u, ...get().usage].slice(0, 500) });
+  },
+  setHeaders(pid, h) { set({ lastHeaders: { ...get().lastHeaders, [pid]: h } }); },
+  replaceAll(data) {
+    for (const [coll, items] of Object.entries(data) as [Coll, Entity[]][]) {
+      if (!Array.isArray(items)) continue;
+      clearColl(coll);
+      for (const it of items) put(coll, it.id, it);
+    }
+    set(data as any);
+  },
+}));
+
+export const getState = () => useStore.getState();

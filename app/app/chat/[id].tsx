@@ -1,0 +1,191 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { WebView } from 'react-native-webview';
+import * as Clipboard from 'expo-clipboard';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useStore } from '../../src/state/store';
+import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendUserMessage, setSwipe, stopGeneration, updateMessage, buildFor } from '../../src/state/engine';
+import { renderMarkdown } from '../../src/core/markdown';
+import { applyRegex } from '../../src/core/prompt';
+import { chatShell } from '../../src/ui/chatHtml';
+import { Btn, IconBtn, Row, T, useTheme } from '../../src/ui/kit';
+import type { Message } from '../../src/core/types';
+
+// Typings of react-native-webview lag behind React 19 types; runtime API is unchanged.
+const WV = WebView as unknown as React.ComponentType<any>;
+const NONCE = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+const htmlCache = new Map<string, string>();
+
+export default function ChatScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { c, s } = useTheme();
+  const ins = useSafeAreaInsets();
+  const chat = useStore((st) => st.chats.find((x) => x.id === id));
+  const regex = useStore((st) => st.regex);
+  const characters = useStore((st) => st.characters);
+  const personas = useStore((st) => st.personas);
+  const web = useRef<WebView>(null);
+  const [ready, setReady] = useState(false);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState<Message | null>(null);
+  const [edit, setEdit] = useState<{ m: Message; text: string } | null>(null);
+  const [, force] = useState(0);
+  const tick = useCallback(() => force((n) => n + 1), []);
+
+  const shell = useMemo(() => chatShell(c, s.fontScale, s.bubbleStyle === 'bubbles', NONCE, ''), [c, s.fontScale, s.bubbleStyle]);
+
+  // Push avatars once per change.
+  useEffect(() => {
+    if (!ready || !chat) return;
+    const av: Record<string, string> = {};
+    for (const ch of chatParticipants(chat)) if (ch.avatar && s.showAvatars) av[ch.id] = ch.avatar;
+    const p = personas.find((x) => x.id === chat.personaId);
+    if (p?.avatar && s.showAvatars) av.user = p.avatar;
+    web.current?.injectJavaScript(`window.setAvatars(${JSON.stringify(av)});true;`);
+  }, [ready, chat?.characterIds.join(), characters, personas, s.showAvatars]); // eslint-disable-line
+
+  // Render transcript.
+  useEffect(() => {
+    if (!ready || !chat) return;
+    const gen = isGenerating(chat.id);
+    const last = chat.messages[chat.messages.length - 1];
+    const payload = chat.messages.map((m) => {
+      const raw = m.swipes[m.swipeIndex]?.text ?? '';
+      const disp = applyRegex(raw, regex, 'display', m.role === 'user');
+      const key = `${s.allowHtml ? 1 : 0}|${disp}`;
+      let html = htmlCache.get(key);
+      if (html === undefined) { html = renderMarkdown(disp, s.allowHtml); if (htmlCache.size > 2000) htmlCache.clear(); htmlCache.set(key, html); }
+      return { id: m.id, role: m.role, name: m.name, html, si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, avatarKey: m.role === 'user' ? 'user' : m.characterId };
+    });
+    web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)});true;`);
+  }, [ready, chat, regex, s.allowHtml]); // eslint-disable-line
+
+  if (!chat) return <View style={{ flex: 1, backgroundColor: c.bg }}><Stack.Screen options={{ title: 'Чат' }} /><T>Чат не найден</T></View>;
+  const prov = chatProvider(chat);
+  const built = buildFor(chat);
+
+  const run = async (p: Promise<string | null>) => {
+    setBusy(true);
+    const err = await p;
+    setBusy(false);
+    tick();
+    if (err) Alert.alert('Ошибка генерации', err);
+  };
+
+  const send = () => {
+    if (busy) return;
+    const t = text;
+    setText('');
+    run(sendUserMessage(chat.id, t, tick));
+  };
+
+  const onMsg = (e: any) => {
+    let d: any;
+    try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
+    if (d.type === 'ready') { setReady(true); return; }
+    const m = chat.messages.find((x) => x.id === d.id);
+    if (d.type === 'link') { const h = String(d.href || ''); if (/^https?:/i.test(h)) Alert.alert('Открыть ссылку?', h, [{ text: 'Отмена' }, { text: 'Открыть', onPress: () => Linking.openURL(h) }]); return; }
+    if (!m) return;
+    if (d.type === 'menu') setMenu(m);
+    if (d.type === 'swipe' && !busy) {
+      const isLast = chat.messages[chat.messages.length - 1].id === m.id;
+      if (d.dir === 1 && isLast && m.role === 'assistant' && m.swipeIndex === m.swipes.length - 1) run(generate(chat.id, { type: 'swipe', messageId: m.id }, tick));
+      else setSwipe(chat.id, m.id, d.dir);
+    }
+  };
+
+  const act = (fn: () => void) => { setMenu(null); fn(); };
+  const M = menu;
+  const isLast = M && chat.messages[chat.messages.length - 1]?.id === M.id;
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
+      <Stack.Screen options={{ title: chat.title, headerTitle: () => (
+        <View>
+          <T bold numberOfLines={1} style={{ maxWidth: 200 }}>{chat.title}</T>
+          <T size={11} color={c.dim} numberOfLines={1}>{prov ? `${prov.name} · ${chat.model || prov.model}` : 'API не настроен'}{built ? ` · ~${built.totalTokens} ток.` : ''}</T>
+        </View>
+      ), headerRight: () => <Row style={{ gap: 0 }}>
+        <IconBtn icon="eye-outline" onPress={() => router.push(`/context/${chat.id}`)} />
+        <IconBtn icon="options-outline" onPress={() => router.push(`/chat-settings/${chat.id}`)} />
+      </Row> }} />
+      <WV
+        ref={web}
+        originWhitelist={['about:blank']}
+        source={{ html: shell, baseUrl: 'about:blank' }}
+        onMessage={onMsg}
+        javaScriptEnabled
+        domStorageEnabled={false}
+        allowFileAccess={false}
+        allowFileAccessFromFileURLs={false}
+        allowUniversalAccessFromFileURLs={false}
+        mixedContentMode="never"
+        setSupportMultipleWindows={false}
+        onShouldStartLoadWithRequest={(r: { url: string }) => r.url === 'about:blank' || r.url.startsWith('data:')}
+        style={{ flex: 1, backgroundColor: c.bg }}
+        onLoadStart={() => setReady(false)}
+      />
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6, padding: 8, paddingBottom: 8 + (Platform.OS === 'ios' ? ins.bottom : 0), borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg }}>
+        {chat.characterIds.length > 1 && <IconBtn icon="people-outline" disabled={busy} onPress={() => {
+          const ps = chatParticipants(chat);
+          Alert.alert('Кто отвечает следующим?', ps.length > 3 ? 'Показаны первые 3 — или упомяните имя в сообщении.' : undefined, [...ps.slice(0, 3).map((p) => ({ text: p.name, onPress: () => run(generate(chat.id, { type: 'new', speakerId: p.id }, tick)) })), { text: 'Отмена', style: 'cancel' as const }]);
+        }} />}
+        <TextInput
+          value={text}
+          onChangeText={setText}
+          placeholder="Сообщение…"
+          placeholderTextColor={c.dim}
+          multiline
+          style={{ flex: 1, color: c.text, backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, maxHeight: 160, fontSize: 15 * s.fontScale }}
+        />
+        {busy ? <Btn icon="stop" onPress={() => stopGeneration(chat.id)} style={{ borderRadius: 18, paddingHorizontal: 12 }} />
+          : <Btn icon={text.trim() ? 'arrow-up' : 'play-forward'} onPress={send} style={{ borderRadius: 18, paddingHorizontal: 12 }} />}
+      </View>
+
+      <Modal visible={!!M} transparent animationType="fade" onRequestClose={() => setMenu(null)}>
+        <Pressable style={{ flex: 1, backgroundColor: '#000a', justifyContent: 'flex-end' }} onPress={() => setMenu(null)}>
+          <Pressable style={{ backgroundColor: c.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 12, paddingBottom: 12 + ins.bottom, borderColor: c.border, borderWidth: 1 }}>
+            {M && <>
+              <T color={c.sub} size={12} numberOfLines={2} style={{ margin: 6 }}>{M.name}: {M.swipes[M.swipeIndex]?.text}</T>
+              {([
+                ['copy-outline', 'Копировать', () => Clipboard.setStringAsync(M.swipes[M.swipeIndex]?.text ?? '')],
+                ['create-outline', 'Редактировать', () => setEdit({ m: M, text: M.swipes[M.swipeIndex]?.text ?? '' })],
+                ...(M.role === 'assistant' ? [
+                  ['refresh-outline', 'Повторная генерация (новый вариант)', () => run(generate(chat.id, { type: 'swipe', messageId: M.id }, tick))],
+                  ['arrow-forward-outline', 'Продолжить генерацию', () => run(generate(chat.id, { type: 'continue', messageId: M.id }, tick))],
+                ] : []),
+                ...(isLast && M.role === 'user' ? [['sparkles-outline', 'Сгенерировать ответ', () => run(generate(chat.id, { type: 'new' }, tick))]] : []),
+                [M.pinned ? 'pin' : 'pin-outline', M.pinned ? 'Открепить' : 'Закрепить (всегда в контексте)', () => updateMessage(chat.id, M.id, (x) => ({ ...x, pinned: !x.pinned }))],
+                [M.excluded ? 'eye-outline' : 'eye-off-outline', M.excluded ? 'Вернуть в контекст' : 'Исключить из контекста', () => updateMessage(chat.id, M.id, (x) => ({ ...x, excluded: !x.excluded }))],
+                ['git-branch-outline', 'Создать ветку отсюда', () => { const b = branchFrom(chat.id, M.id); if (b) router.push(`/chat/${b.id}`); }],
+                ['return-up-back-outline', 'Откатить чат к этому сообщению', () => Alert.alert('Откат', 'Все последующие сообщения будут удалены.', [{ text: 'Отмена' }, { text: 'Откатить', style: 'destructive', onPress: () => rollbackTo(chat.id, M.id) }])],
+                ...(M.swipes.length > 1 ? [['close-circle-outline', 'Удалить этот вариант', () => updateMessage(chat.id, M.id, (x) => ({ ...x, swipes: x.swipes.filter((_, i) => i !== x.swipeIndex), swipeIndex: Math.max(0, x.swipeIndex - 1) }))]] : []),
+                ['trash-outline', 'Удалить сообщение', () => updateMessage(chat.id, M.id, () => null)],
+              ] as [any, string, () => void][]).map(([icon, label, fn]) => (
+                <Pressable key={label} onPress={() => act(fn)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, backgroundColor: pressed ? c.card2 : 'transparent' })}>
+                  <IconBtn icon={icon} size={20} color={label.startsWith('Удалить') ? c.danger : c.text} />
+                  <T color={label.startsWith('Удалить') ? c.danger : c.text}>{label}</T>
+                </Pressable>
+              ))}
+            </>}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={!!edit} animationType="slide" onRequestClose={() => setEdit(null)}>
+        <View style={{ flex: 1, backgroundColor: c.bg, padding: 16, paddingTop: 16 + ins.top }}>
+          <Row style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+            <Btn kind="ghost" title="Отмена" onPress={() => setEdit(null)} />
+            <T bold>Редактирование</T>
+            <Btn title="Сохранить" onPress={() => { if (edit) updateMessage(chat.id, edit.m.id, (x) => ({ ...x, swipes: x.swipes.map((sw, i) => (i === x.swipeIndex ? { ...sw, text: edit.text } : sw)) })); setEdit(null); }} />
+          </Row>
+          <ScrollView keyboardShouldPersistTaps="handled">
+            <TextInput value={edit?.text} onChangeText={(t) => setEdit((e) => (e ? { ...e, text: t } : e))} multiline autoFocus style={{ color: c.text, fontSize: 15 * s.fontScale, minHeight: 300, textAlignVertical: 'top' }} />
+          </ScrollView>
+        </View>
+      </Modal>
+    </KeyboardAvoidingView>
+  );
+}

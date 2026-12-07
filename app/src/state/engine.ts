@@ -1,0 +1,265 @@
+// Chat Engine: generation, swipes, continue, stop, branches, summarization. Provider-agnostic.
+import { fetch as expoFetch } from 'expo/fetch';
+import type { Character, Chat, Message, ProviderConfig, SamplingParams } from '../core/types';
+import { secrets } from '../core/db';
+import { buildPrompt, pickSpeaker, applyRegex, type BuildOutput } from '../core/prompt';
+import { DEFAULT_PARAMS, humanError, runChat, type FetchFn } from '../core/providers';
+import { applyMacros, sessionId, uid } from '../core/util';
+import { getState } from './store';
+
+export const appFetch: FetchFn = (url, init) => expoFetch(url, init) as any;
+
+const controllers = new Map<string, AbortController>();
+export const isGenerating = (chatId: string) => controllers.has(chatId);
+export function stopGeneration(chatId: string) { controllers.get(chatId)?.abort(); controllers.delete(chatId); }
+
+export function getKey(providerId: string) { return secrets.get(`key:${providerId}`).then((k) => k ?? ''); }
+
+export function chatParticipants(chat: Chat): Character[] {
+  const all = getState().characters;
+  return chat.characterIds.map((id) => all.find((c) => c.id === id)).filter(Boolean) as Character[];
+}
+
+export function chatProvider(chat: Chat): ProviderConfig | undefined {
+  const s = getState();
+  return s.providers.find((p) => p.id === (chat.providerId ?? s.settings.activeProviderId)) ?? s.providers[0];
+}
+
+export function effectiveParams(chat: Chat, prov: ProviderConfig, speaker?: Character): SamplingParams {
+  const p = { ...DEFAULT_PARAMS, ...prov.params, ...(chat.params ?? {}) };
+  if (speaker?.temperature !== undefined && chat.params?.temperature === undefined) p.temperature = speaker.temperature;
+  return p;
+}
+
+function msg(role: Message['role'], name: string, text: string, characterId?: string): Message {
+  return { id: uid(), role, name, characterId, swipes: [{ text, createdAt: Date.now() }], swipeIndex: 0, pinned: false, excluded: false, createdAt: Date.now() };
+}
+
+export function createChat(characterIds: string[], title?: string): Chat {
+  const s = getState();
+  const chars = characterIds.map((id) => s.characters.find((c) => c.id === id)!).filter(Boolean);
+  const persona = s.personas.find((p) => p.id === s.settings.activePersonaId) ?? s.personas[0];
+  const user = persona?.name || s.settings.userName;
+  const messages: Message[] = [];
+  for (const c of chars) {
+    if (!c.firstMessage && !c.alternateGreetings.length) continue;
+    const greetings = [c.firstMessage, ...c.alternateGreetings].filter(Boolean).map((g) => applyMacros(g, { char: c.name, user }));
+    const m = msg('assistant', c.name, greetings[0], c.id);
+    m.swipes = greetings.map((text) => ({ text, createdAt: Date.now() }));
+    messages.push(m);
+    if (chars.length > 1) break; // group: only first greets
+  }
+  const now = Date.now();
+  const chat: Chat = {
+    id: uid(), title: title ?? chars.map((c) => c.name).join(', '), characterIds, personaId: persona?.id, lorebookIds: [], disabledLorebookIds: [],
+    messages, sessionId: sessionId(), authorsNote: chars[0]?.authorNotes ?? '', authorsNoteDepth: 4, chatInstructions: '', summary: '', memory: '', contextDepth: 0,
+    createdAt: now, updatedAt: now, presetId: s.settings.activePresetId, providerId: s.settings.activeProviderId,
+  };
+  s.upsert('chats', chat);
+  return chat;
+}
+
+export function saveChat(chat: Chat) { getState().upsert('chats', { ...chat, messages: [...chat.messages] }); }
+const liveChat = (id: string) => getState().chats.find((c) => c.id === id);
+
+export function buildFor(chat: Chat, opts: { speaker?: Character; continueText?: string; upToIndex?: number } = {}): BuildOutput & { speaker: Character } | null {
+  const s = getState();
+  const chars = chatParticipants(chat);
+  if (!chars.length) return null;
+  const speaker = opts.speaker ?? pickSpeaker(chat, chars);
+  const prov = chatProvider(chat);
+  const preset = s.presets.find((p) => p.id === (chat.presetId ?? s.settings.activePresetId)) ?? s.presets[0];
+  const persona = s.personas.find((p) => p.id === chat.personaId) ?? s.personas[0];
+  const params = prov ? effectiveParams(chat, prov, speaker) : DEFAULT_PARAMS;
+  const out = buildPrompt({
+    chat, characters: chars, speaker, persona, userName: s.settings.userName, preset, lorebooks: s.lorebooks, regex: s.regex,
+    maxContext: prov?.maxContext ?? 8192, maxResponse: params.maxTokens, charsPerToken: s.settings.charsPerToken,
+    continueText: opts.continueText, upToIndex: opts.upToIndex,
+  });
+  return { ...out, speaker };
+}
+
+type Mode = { type: 'new'; speakerId?: string } | { type: 'swipe'; messageId: string } | { type: 'continue'; messageId: string };
+
+/** Core generation. Streams into the target message's current swipe; persists on every chunk batch. */
+export async function generate(chatId: string, mode: Mode = { type: 'new' }, onUpdate?: () => void): Promise<string | null> {
+  const s = getState();
+  let chat = liveChat(chatId);
+  if (!chat) return 'Чат не найден';
+  const prov = chatProvider(chat);
+  if (!prov) return 'Не настроен ни один API. Откройте Настройки → API-провайдеры.';
+  const model = chat.model || prov.model;
+  if (!model) return 'Не выбрана модель для провайдера ' + prov.name;
+  const key = await getKey(prov.id);
+
+  let target: Message;
+  let idx: number;
+  let prefix = '';
+  let speaker: Character | undefined;
+  if (mode.type === 'new') {
+    const forced = mode.speakerId ? chatParticipants(chat).find((c) => c.id === mode.speakerId) : undefined;
+    const b0 = buildFor(chat, { speaker: forced });
+    if (!b0) return 'В чате нет персонажей';
+    speaker = b0.speaker;
+    target = msg('assistant', speaker.name, '', speaker.id);
+    target.swipes[0].model = model;
+    chat = { ...chat, messages: [...chat.messages, target] };
+    idx = chat.messages.length - 1;
+  } else {
+    idx = chat.messages.findIndex((m) => m.id === mode.messageId);
+    if (idx < 0) return 'Сообщение не найдено';
+    const orig = chat.messages[idx];
+    speaker = chatParticipants(chat).find((c) => c.id === orig.characterId);
+    target = { ...orig, swipes: [...orig.swipes] };
+    if (mode.type === 'swipe') { target.swipes.push({ text: '', createdAt: Date.now(), model }); target.swipeIndex = target.swipes.length - 1; }
+    else prefix = target.swipes[target.swipeIndex].text;
+    chat = { ...chat, messages: chat.messages.map((m, i) => (i === idx ? target : m)) };
+  }
+  saveChat(chat);
+  onUpdate?.();
+
+  const built = buildFor(chat, { speaker, upToIndex: idx, continueText: mode.type === 'continue' ? prefix : undefined });
+  if (!built) return 'Ошибка сборки промпта';
+  const params = effectiveParams(chat, prov, built.speaker);
+  const ctl = new AbortController();
+  controllers.set(chatId, ctl);
+  const started = Date.now();
+  let lastSave = 0;
+  const write = (text: string, final = false) => {
+    const c = liveChat(chatId);
+    if (!c) return;
+    const m = c.messages.find((x) => x.id === target.id);
+    if (!m) return;
+    const sw = [...m.swipes];
+    sw[m.swipeIndex] = { ...sw[m.swipeIndex], text, model };
+    const now = Date.now();
+    if (final || now - lastSave > 120) {
+      lastSave = now;
+      saveChat({ ...c, messages: c.messages.map((x) => (x.id === target.id ? { ...m, swipes: sw } : x)) });
+      onUpdate?.();
+    }
+  };
+  try {
+    const res = await runChat(prov, key, {
+      messages: built.messages, params, model, stream: prov.stream, kind: 'chat', sessionId: chat.sessionId, signal: ctl.signal,
+      onToken: (_d, full) => write(prefix + full),
+    }, appFetch);
+    let text = prefix + res.text;
+    text = applyRegex(text, s.regex, 'ai', false);
+    // Strip leading "Name:" the model sometimes adds in group chats.
+    text = text.replace(new RegExp(`^\\s*${built.speaker.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s*`), '');
+    write(text, true);
+    getState().setHeaders(prov.id, res.headers);
+    getState().addUsage({ at: Date.now(), providerId: prov.id, model, promptTokens: res.promptTokens ?? built.totalTokens, completionTokens: res.completionTokens ?? Math.ceil(res.text.length / s.settings.charsPerToken), ok: true, ms: Date.now() - started });
+    maybeSummarize(chatId).catch(() => {});
+    return null;
+  } catch (e: any) {
+    const aborted = e?.name === 'AbortError' || ctl.signal.aborted;
+    const c = liveChat(chatId);
+    if (c && !aborted) {
+      // Remove empty assistant message / empty swipe on failure.
+      const m = c.messages.find((x) => x.id === target.id);
+      if (m && !m.swipes[m.swipeIndex].text) {
+        if (mode.type === 'new') saveChat({ ...c, messages: c.messages.filter((x) => x.id !== target.id) });
+        else if (mode.type === 'swipe') saveChat({ ...c, messages: c.messages.map((x) => (x.id === target.id ? { ...m, swipes: m.swipes.slice(0, -1), swipeIndex: Math.max(0, m.swipes.length - 2) } : x)) });
+      }
+    }
+    if (!aborted) getState().addUsage({ at: Date.now(), providerId: prov.id, model, promptTokens: built.totalTokens, completionTokens: 0, ok: false, error: humanError(e), ms: Date.now() - started });
+    onUpdate?.();
+    return aborted ? null : humanError(e);
+  } finally {
+    controllers.delete(chatId);
+  }
+}
+
+export async function sendUserMessage(chatId: string, text: string, onUpdate?: () => void) {
+  const s = getState();
+  const chat = liveChat(chatId);
+  if (!chat) return 'Чат не найден';
+  if (text.trim()) {
+    const persona = s.personas.find((p) => p.id === chat.personaId) ?? s.personas[0];
+    const t = applyRegex(text, s.regex, 'user', true);
+    saveChat({ ...chat, messages: [...chat.messages, msg('user', persona?.name || s.settings.userName, t)] });
+    onUpdate?.();
+  }
+  return generate(chatId, { type: 'new' }, onUpdate);
+}
+
+export function updateMessage(chatId: string, messageId: string, fn: (m: Message) => Message | null) {
+  const c = liveChat(chatId);
+  if (!c) return;
+  const messages = c.messages.map((m) => (m.id === messageId ? fn(m) : m)).filter(Boolean) as Message[];
+  saveChat({ ...c, messages });
+}
+
+export function setSwipe(chatId: string, messageId: string, dir: 1 | -1, onUpdate?: () => void): boolean {
+  const c = liveChat(chatId);
+  const m = c?.messages.find((x) => x.id === messageId);
+  if (!c || !m) return false;
+  const next = m.swipeIndex + dir;
+  if (next < 0) return false;
+  if (next >= m.swipes.length) {
+    // swiping past the last variant on the last message generates a new one
+    if (c.messages[c.messages.length - 1].id === m.id && m.role === 'assistant') { generate(chatId, { type: 'swipe', messageId }, onUpdate); return true; }
+    return false;
+  }
+  updateMessage(chatId, messageId, (x) => ({ ...x, swipeIndex: next }));
+  return true;
+}
+
+/** Roll back: delete every message after the given one. */
+export function rollbackTo(chatId: string, messageId: string) {
+  const c = liveChat(chatId);
+  if (!c) return;
+  const i = c.messages.findIndex((m) => m.id === messageId);
+  saveChat({ ...c, messages: c.messages.slice(0, i + 1) });
+}
+
+/** Branch: new chat containing history up to (and including) the message. */
+export function branchFrom(chatId: string, messageId: string): Chat | null {
+  const c = liveChat(chatId);
+  if (!c) return null;
+  const i = c.messages.findIndex((m) => m.id === messageId);
+  const nc: Chat = { ...c, id: uid(), title: `${c.title} — ветка`, messages: c.messages.slice(0, i + 1).map((m) => ({ ...m, swipes: [...m.swipes] })), branchOf: { chatId, messageId }, sessionId: sessionId(), createdAt: Date.now(), updatedAt: Date.now() };
+  getState().upsert('chats', nc);
+  return nc;
+}
+
+/** Summarize older history into chat.summary (long-term memory). */
+export async function summarize(chatId: string): Promise<string | null> {
+  const c = liveChat(chatId);
+  if (!c) return 'Чат не найден';
+  const prov = chatProvider(c);
+  if (!prov) return 'Нет API';
+  const key = await getKey(prov.id);
+  const transcript = c.messages.filter((m) => !m.excluded).map((m) => `${m.name}: ${m.swipes[m.swipeIndex]?.text ?? ''}`).join('\n');
+  try {
+    const r = await runChat(prov, key, {
+      kind: 'summary', model: c.model || prov.model, stream: false, params: { ...prov.params, maxTokens: 500, temperature: 0.3 },
+      messages: [
+        { role: 'system', content: 'You are a precise summarizer for a roleplay. Summarize the story so far: key events, relationships, facts, current situation. Keep it under 250 words. Write in the language of the story.' },
+        { role: 'user', content: (c.summary ? `Previous summary:\n${c.summary}\n\n` : '') + `Transcript:\n${transcript.slice(-24000)}` },
+      ],
+    }, appFetch);
+    const cur = liveChat(chatId)!;
+    saveChat({ ...cur, summary: r.text.trim() });
+    return null;
+  } catch (e) { return humanError(e); }
+}
+
+async function maybeSummarize(chatId: string) {
+  const every = getState().settings.summarizeEvery;
+  const c = liveChat(chatId);
+  if (!every || !c) return;
+  if (c.messages.length > 0 && c.messages.length % every === 0) await summarize(chatId);
+}
+
+// ---------- Export ----------
+export function chatToText(c: Chat, fmt: 'txt' | 'md' | 'json'): string {
+  if (fmt === 'json') return JSON.stringify({ format: 'airp-chat', version: 1, chat: c }, null, 2);
+  const lines = c.messages.map((m) => {
+    const t = m.swipes[m.swipeIndex]?.text ?? '';
+    return fmt === 'md' ? `**${m.name}:**\n\n${t}\n` : `${m.name}: ${t}\n`;
+  });
+  return (fmt === 'md' ? `# ${c.title}\n\n` : `${c.title}\n\n`) + lines.join('\n');
+}

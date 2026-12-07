@@ -1,0 +1,213 @@
+// Domain model of AI RP Studio. Everything is plain JSON so it can be stored locally and synced.
+
+export type ID = string;
+
+export interface Character {
+  id: ID;
+  name: string;
+  avatar?: string; // data URI or remote URL
+  shortDescription: string; // tagline
+  description: string; // full bio / description (Card V2 `description`)
+  personality: string;
+  scenario: string;
+  firstMessage: string;
+  alternateGreetings: string[];
+  exampleMessages: string; // mes_example
+  speakingStyle: string;
+  systemPrompt: string; // character-specific instructions (V2 system_prompt)
+  postHistoryInstructions: string; // V2 post_history_instructions
+  authorNotes: string;
+  creatorNotes: string;
+  creator: string;
+  characterVersion: string;
+  tags: string[];
+  folder?: string;
+  favorite: boolean;
+  lorebook?: Lorebook; // embedded character_book
+  temperature?: number; // per-character override
+  extensions: Record<string, unknown>;
+  source?: string; // e.g. chub:fullPath
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Persona {
+  id: ID;
+  name: string;
+  avatar?: string;
+  description: string;
+  appearance: string;
+  personality: string;
+  biography: string;
+  age: string;
+  speakingStyle: string;
+  extra: string;
+  isDefault?: boolean;
+}
+
+export type LoreLogic = 'AND_ANY' | 'NOT_ANY' | 'AND_ALL' | 'NOT_ALL';
+export type LorePosition = 'before_char' | 'after_char' | 'before_an' | 'after_an' | 'at_depth';
+
+export interface LoreEntry {
+  id: ID;
+  title: string;
+  content: string;
+  keys: string[]; // primary; entries of form /pattern/flags are regex
+  secondaryKeys: string[];
+  selectiveLogic: LoreLogic;
+  selective: boolean;
+  constant: boolean;
+  enabled: boolean;
+  caseSensitive: boolean;
+  matchWholeWords: boolean;
+  priority: number; // insertion order: higher = closer to the end (more weight)
+  scanDepth?: number; // per entry override
+  probability: number; // 0..100
+  position: LorePosition;
+  depth: number;
+}
+
+export interface Lorebook {
+  id: ID;
+  name: string;
+  description: string;
+  enabled: boolean;
+  global: boolean; // applies to every chat
+  scanDepth: number;
+  tokenBudget: number;
+  recursive: boolean;
+  entries: LoreEntry[];
+  source?: string;
+}
+
+export interface PromptPreset {
+  id: ID;
+  name: string;
+  main: string;
+  jailbreak: string; // post-history instructions
+  characterInstructions: string;
+  authorsNote: string;
+  authorsNoteDepth: number;
+  chatInstructions: string;
+  formatting: string;
+  order: PromptBlock[];
+}
+
+export type PromptBlock =
+  | 'main' | 'persona' | 'charDescription' | 'charPersonality' | 'scenario'
+  | 'characterInstructions' | 'worldInfoBefore' | 'examples' | 'worldInfoAfter'
+  | 'memory' | 'formatting' | 'chatInstructions' | 'history' | 'jailbreak';
+
+export type ProviderKind =
+  | 'openai' | 'openrouter' | 'anthropic' | 'gemini' | 'deepseek' | 'mistral'
+  | 'groq' | 'together' | 'siliconflow' | 'opencode-go' | 'opencode-zen' | 'custom';
+
+export type ApiFormat = 'openai' | 'anthropic' | 'gemini';
+
+export interface SamplingParams {
+  temperature: number;
+  topP: number;
+  topK: number;
+  maxTokens: number;
+  frequencyPenalty: number;
+  presencePenalty: number;
+  repetitionPenalty: number;
+  stop: string[];
+}
+
+export interface ProviderConfig {
+  id: ID;
+  name: string;
+  kind: ProviderKind;
+  format: ApiFormat;
+  baseUrl: string;
+  model: string;
+  models: string[];
+  maxContext: number;
+  stream: boolean;
+  params: SamplingParams;
+  extraBody: string; // JSON merged into request body
+  extraHeaders: string; // JSON
+  // API key lives in secure storage under `key:<id>`
+}
+
+export interface Swipe {
+  text: string;
+  model?: string;
+  createdAt: number;
+}
+
+export interface Message {
+  id: ID;
+  role: 'user' | 'assistant' | 'system';
+  name: string;
+  characterId?: ID;
+  swipes: Swipe[];
+  swipeIndex: number;
+  pinned: boolean;
+  excluded: boolean; // hidden from context
+  createdAt: number;
+}
+
+export interface Chat {
+  id: ID;
+  title: string;
+  characterIds: ID[]; // >1 = group chat
+  personaId?: ID;
+  providerId?: ID;
+  model?: string;
+  presetId?: ID;
+  lorebookIds: ID[]; // chat-local lorebooks
+  disabledLorebookIds: ID[];
+  messages: Message[];
+  branchOf?: { chatId: ID; messageId: ID };
+  sessionId: string; // persistent per-dialog id (x-opencode-session)
+  authorsNote: string;
+  authorsNoteDepth: number;
+  chatInstructions: string;
+  summary: string; // long-term memory
+  memory: string; // manual memory notes
+  contextDepth: number; // max history messages (0 = unlimited)
+  params?: Partial<SamplingParams>;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RegexScript {
+  id: ID;
+  name: string;
+  pattern: string;
+  flags: string;
+  replace: string;
+  enabled: boolean;
+  applyTo: { user: boolean; ai: boolean; display: boolean; prompt: boolean };
+}
+
+export interface UsageRecord {
+  at: number;
+  providerId: ID;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  ok: boolean;
+  error?: string;
+  ms: number;
+}
+
+export interface AppSettings {
+  theme: 'dark' | 'light';
+  fontScale: number;
+  bubbleStyle: 'bubbles' | 'flat';
+  showAvatars: boolean;
+  allowHtml: boolean;
+  userName: string;
+  activeProviderId?: ID;
+  activePresetId?: ID;
+  activePersonaId?: ID;
+  charsPerToken: number;
+  summarizeEvery: number; // messages, 0 = off
+  autoTrim: boolean;
+  chubNsfw: boolean;
+  serverUrl: string;
+  opencodeUsageUrl: string;
+}

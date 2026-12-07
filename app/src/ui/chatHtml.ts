@@ -1,0 +1,105 @@
+// Isolated transcript document for the WebView. Message HTML is pre-sanitized on the RN side; the CSP additionally
+// forbids any script without our nonce, any network fetch/XHR, frames and forms. The page has no access to keys or storage
+// of the app: it only receives rendered HTML and posts back {type, id} UI events.
+import type { Theme } from './kit';
+
+export function chatShell(c: Theme, fontScale: number, bubbles: boolean, nonce: string, customCss: string) {
+  const fs = Math.round(15 * fontScale);
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; media-src 'none'; style-src 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net data:; script-src 'nonce-${nonce}' https://cdn.jsdelivr.net; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:${c.bg};color:${c.text};font:${fs}px/1.55 -apple-system,Roboto,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+#list{padding:12px 12px 24px}
+.m{display:flex;gap:10px;margin:0 0 14px;animation:in .18s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
+.m.user{flex-direction:row-reverse}
+.av{width:36px;height:36px;border-radius:12px;background:${c.card2};flex:0 0 36px;object-fit:cover;border:1px solid ${c.border};display:flex;align-items:center;justify-content:center;color:${c.sub};font-weight:600}
+.b{max-width:calc(100% - 46px);min-width:60px;${bubbles ? `background:${c.card};border:1px solid ${c.border};border-radius:16px;padding:10px 12px;` : 'padding:2px 0;flex:1;'}}
+.m.user .b{${bubbles ? `background:${c.card2};` : ''}}
+.n{font-size:.78em;color:${c.sub};margin-bottom:3px;display:flex;gap:6px;align-items:center}
+.m.excluded{opacity:.4}
+.c p{margin:.35em 0}.c>:first-child{margin-top:0}.c>:last-child{margin-bottom:0}
+.c em{color:${c.sub}}
+.c q,.c .q{color:${c.text}}
+.c a{color:${c.text};text-decoration:underline}
+.c img{max-width:100%;border-radius:10px}
+.c pre{background:#0d0d0d;border:1px solid ${c.border};border-radius:10px;padding:10px;overflow:auto;font-size:.88em}
+.c code{font-family:ui-monospace,Menlo,monospace;font-size:.9em;background:${c.card2};padding:1px 4px;border-radius:5px}
+.c pre code{background:none;padding:0}
+.c blockquote{margin:.4em 0;padding:.1em .8em;border-left:3px solid ${c.dim};color:${c.sub}}
+.c table{border-collapse:collapse;display:block;overflow:auto;max-width:100%}
+.c th,.c td{border:1px solid ${c.border};padding:4px 8px}
+.c hr{border:none;border-top:1px solid ${c.border}}
+.c h1,.c h2,.c h3{margin:.5em 0 .3em;line-height:1.25}
+.spoiler{background:${c.text};color:transparent;border-radius:4px;cursor:pointer;transition:.2s}
+.spoiler.open{background:${c.card2};color:${c.text}}
+.math.display{display:block;text-align:center;margin:.5em 0}
+.sw{display:flex;align-items:center;justify-content:space-between;margin-top:6px;color:${c.dim};font-size:.8em;user-select:none}
+.sw span{padding:4px 10px}
+.sw .a{font-size:1.4em;padding:0 12px;color:${c.sub}}
+.cursor::after{content:"▍";animation:blink 1s infinite;color:${c.sub}}
+@keyframes blink{50%{opacity:0}}
+.pin{font-size:.85em}
+${customCss}
+</style></head><body><div id="list"></div>
+<script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/highlight.min.js"></script>
+<script nonce="${nonce}">
+(function(){
+  var list=document.getElementById('list'), avatars={}, cache={};
+  function post(o){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify(o));}
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]});}
+  function enhance(el){
+    if(window.hljs) el.querySelectorAll('pre code').forEach(function(b){try{hljs.highlightElement(b)}catch(e){}});
+    if(window.katex) el.querySelectorAll('.math').forEach(function(m){try{katex.render(m.textContent,m,{throwOnError:false,displayMode:m.classList.contains('display')})}catch(e){}});
+  }
+  function node(m){
+    var d=document.createElement('div');
+    d.className='m '+m.role+(m.excluded?' excluded':'');d.id='m-'+m.id;
+    var av=avatars[m.avatarKey];
+    var avh=av?'<img class="av" src="'+esc(av)+'">':'<div class="av">'+esc((m.name||'?').slice(0,1).toUpperCase())+'</div>';
+    var sw=m.swipes>1||m.canSwipe?'<div class="sw"><span class="a" data-act="swl">‹</span><span>'+(m.si+1)+'/'+m.swipes+'</span><span class="a" data-act="swr">›</span></div>':'';
+    d.innerHTML=avh+'<div class="b"><div class="n">'+esc(m.name)+(m.pinned?' <span class="pin">📌</span>':'')+(m.excluded?' · скрыто из контекста':'')+'</div><div class="c'+(m.streaming?' cursor':'')+'">'+m.html+'</div>'+sw+'</div>';
+    enhance(d);
+    return d;
+  }
+  window.setAvatars=function(a){avatars=a;};
+  window.render=function(msgs,scroll){
+    var atBottom=(window.innerHeight+window.scrollY)>=document.body.scrollHeight-80;
+    var ids={};
+    msgs.forEach(function(m,i){
+      ids[m.id]=1;
+      var key=m.html+'|'+m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe;
+      var ex=document.getElementById('m-'+m.id);
+      if(ex&&cache[m.id]===key&&ex===list.children[i]) return;
+      cache[m.id]=key;
+      var n=node(m);
+      if(ex) list.replaceChild(n,ex); else if(list.children[i]) list.insertBefore(n,list.children[i]); else list.appendChild(n);
+    });
+    Array.prototype.slice.call(list.children).forEach(function(c){if(!ids[c.id.slice(2)]) list.removeChild(c);});
+    if(scroll||atBottom) window.scrollTo(0,document.body.scrollHeight);
+  };
+  var tx=0,ty=0,tid=null,lp=null,moved=false;
+  document.addEventListener('click',function(e){
+    var t=e.target;
+    if(t.classList&&t.classList.contains('spoiler')){t.classList.toggle('open');return;}
+    var a=t.closest&&t.closest('a'); if(a){e.preventDefault();post({type:'link',href:a.getAttribute('href')});return;}
+    var act=t.getAttribute&&t.getAttribute('data-act');
+    var m=t.closest&&t.closest('.m'); if(!m) return;
+    var id=m.id.slice(2);
+    if(act==='swl') post({type:'swipe',id:id,dir:-1}); else if(act==='swr') post({type:'swipe',id:id,dir:1});
+  });
+  document.addEventListener('touchstart',function(e){var m=e.target.closest&&e.target.closest('.m');tid=m?m.id.slice(2):null;tx=e.touches[0].clientX;ty=e.touches[0].clientY;moved=false;
+    clearTimeout(lp);lp=setTimeout(function(){if(tid&&!moved)post({type:'menu',id:tid});},480);},{passive:true});
+  document.addEventListener('touchmove',function(e){var dx=e.touches[0].clientX-tx,dy=e.touches[0].clientY-ty;if(Math.abs(dx)>10||Math.abs(dy)>10){moved=true;clearTimeout(lp);}},{passive:true});
+  document.addEventListener('touchend',function(e){clearTimeout(lp);if(!tid)return;var dx=e.changedTouches[0].clientX-tx,dy=e.changedTouches[0].clientY-ty;
+    if(Math.abs(dx)>70&&Math.abs(dy)<40){post({type:'swipe',id:tid,dir:dx<0?1:-1});}});
+  document.addEventListener('contextmenu',function(e){var m=e.target.closest&&e.target.closest('.m');if(m){e.preventDefault();post({type:'menu',id:m.id.slice(2)});}});
+  post({type:'ready'});
+})();
+</script></body></html>`;
+}

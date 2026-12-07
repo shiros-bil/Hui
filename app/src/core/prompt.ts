@@ -1,0 +1,178 @@
+// Prompt Builder + Context Manager. Pure functions, used by the chat engine and the Context Inspector.
+import type { Character, Chat, Lorebook, Persona, PromptBlock, PromptPreset, RegexScript } from './types';
+import type { ChatMsg } from './providers';
+import { activateLore, groupByPosition, type ActivatedEntry } from './lorebook';
+import { applyMacros, estimateTokens, uid } from './util';
+
+export const DEFAULT_ORDER: PromptBlock[] = ['main', 'worldInfoBefore', 'persona', 'charDescription', 'charPersonality', 'scenario', 'characterInstructions', 'worldInfoAfter', 'examples', 'memory', 'formatting', 'chatInstructions', 'history', 'jailbreak'];
+
+export const BLOCK_LABELS: Record<PromptBlock, string> = {
+  main: 'Main System Prompt', persona: 'Персона пользователя', charDescription: 'Описание персонажа', charPersonality: 'Личность',
+  scenario: 'Сценарий', characterInstructions: 'Character Instructions', worldInfoBefore: 'World Info (до персонажа)', examples: 'Примеры диалогов',
+  worldInfoAfter: 'World Info (после персонажа)', memory: 'Память / суммаризация', formatting: 'Formatting Instructions',
+  chatInstructions: 'Chat Instructions', history: 'История чата', jailbreak: 'Jailbreak / Post-History',
+};
+
+export function defaultPreset(): PromptPreset {
+  return {
+    id: uid(), name: 'Roleplay (по умолчанию)',
+    main: "Write {{char}}'s next reply in a fictional roleplay chat between {{char}} and {{user}}. Stay in character, be vivid and proactive, describe actions, senses and emotions. Never write {{user}}'s actions or dialogue.",
+    jailbreak: '', characterInstructions: '{{char}} speaks in this style: {{speaking_style}}',
+    authorsNote: '', authorsNoteDepth: 4, chatInstructions: '',
+    formatting: 'Use *asterisks* for actions and "quotes" for speech. Markdown is allowed.',
+    order: [...DEFAULT_ORDER],
+  };
+}
+
+export interface BuildInput {
+  chat: Chat;
+  characters: Character[]; // participants
+  speaker: Character; // who replies now
+  persona?: Persona;
+  userName: string;
+  preset: PromptPreset;
+  lorebooks: Lorebook[]; // all known
+  regex: RegexScript[];
+  maxContext: number; // tokens
+  maxResponse: number;
+  charsPerToken: number;
+  continueText?: string; // for "continue" generation
+  upToIndex?: number; // build context only from messages before this index (regenerate)
+}
+
+export interface Section { block: string; role: ChatMsg['role']; content: string; tokens: number }
+export interface BuildOutput { messages: ChatMsg[]; sections: Section[]; activated: ActivatedEntry[]; totalTokens: number; droppedMessages: number }
+
+export function applyRegex(text: string, scripts: RegexScript[], where: 'user' | 'ai' | 'display' | 'prompt', isUser: boolean): string {
+  let t = text;
+  for (const s of scripts) {
+    if (!s.enabled) continue;
+    if (where === 'display' ? !s.applyTo.display : where === 'prompt' ? !s.applyTo.prompt : false) continue;
+    if (isUser ? !s.applyTo.user : !s.applyTo.ai) continue;
+    try { t = t.replace(new RegExp(s.pattern, s.flags), s.replace); } catch { /* invalid regex: skip */ }
+  }
+  return t;
+}
+
+export function personaText(p?: Persona): string {
+  if (!p) return '';
+  const rows = [['Имя', p.name], ['Возраст', p.age], ['Описание', p.description], ['Внешность', p.appearance], ['Характер', p.personality], ['Биография', p.biography], ['Манера общения', p.speakingStyle], ['Дополнительно', p.extra]];
+  return rows.filter(([, v]) => v && v.trim()).map(([k, v]) => `${k}: ${v}`).join('\n');
+}
+
+export function activeLorebooks(chat: Chat, chars: Character[], all: Lorebook[]): Lorebook[] {
+  const ids = new Set(chat.lorebookIds);
+  const books = all.filter((b) => (b.global || ids.has(b.id)) && !chat.disabledLorebookIds.includes(b.id));
+  for (const c of chars) if (c.lorebook && !chat.disabledLorebookIds.includes(c.lorebook.id)) books.push(c.lorebook);
+  return books;
+}
+
+export function buildPrompt(inp: BuildInput): BuildOutput {
+  const { chat, speaker, preset, persona } = inp;
+  const user = persona?.name || inp.userName || 'User';
+  const history = chat.messages.slice(0, inp.upToIndex ?? chat.messages.length).filter((m) => !m.excluded);
+  const textOf = (m: Chat['messages'][number]) => m.swipes[m.swipeIndex]?.text ?? '';
+
+  // Lore activation over history.
+  const books = activeLorebooks(chat, inp.characters, inp.lorebooks);
+  const activated = activateLore({ messages: history.map(textOf), books, charsPerToken: inp.charsPerToken });
+  const lore = groupByPosition(activated);
+  const loreStr = (xs: ActivatedEntry[]) => xs.map((a) => a.entry.content).join('\n');
+  const worldInfo = loreStr(activated);
+
+  const ctx = {
+    char: speaker.name, user, persona: personaText(persona), scenario: chat.characterIds.length > 1 ? inp.characters.map((c) => c.scenario).filter(Boolean).join('\n') : speaker.scenario,
+    description: speaker.description, personality: speaker.personality, world_info: worldInfo, lorebook: worldInfo,
+    speaking_style: speaker.speakingStyle || '—', group: inp.characters.map((c) => c.name).join(', '),
+  };
+  const M = (s: string) => applyMacros(s, ctx);
+
+  const groupDesc = inp.characters.length > 1
+    ? inp.characters.filter((c) => c.id !== speaker.id).map((c) => `[${c.name}]\n${c.description}\n${c.personality}`).join('\n\n') : '';
+
+  const blocks: Partial<Record<PromptBlock, string>> = {
+    main: M(speaker.systemPrompt?.trim() ? speaker.systemPrompt.replace(/\{\{original\}\}/gi, preset.main) : preset.main) + (inp.characters.length > 1 ? `\nThis is a group chat with: ${ctx.group}. Write only as ${speaker.name}.` : ''),
+    persona: ctx.persona ? `[${user} — персона пользователя]\n${M(ctx.persona)}` : '',
+    charDescription: speaker.description ? `[${speaker.name}]\n${M(speaker.description)}` + (groupDesc ? `\n\n[Другие участники]\n${M(groupDesc)}` : '') : '',
+    charPersonality: speaker.personality ? `${speaker.name}'s personality: ${M(speaker.personality)}` : '',
+    scenario: ctx.scenario ? `Scenario: ${M(ctx.scenario)}` : '',
+    characterInstructions: speaker.speakingStyle || /\{\{(?!speaking_style)/.test(preset.characterInstructions) ? M(preset.characterInstructions) : '',
+    worldInfoBefore: loreStr(lore.before_char) ? M(loreStr(lore.before_char)) : '',
+    worldInfoAfter: loreStr(lore.after_char) ? M(loreStr(lore.after_char)) : '',
+    examples: speaker.exampleMessages ? `Example dialogue:\n${M(speaker.exampleMessages.replace(/<START>/gi, '---'))}` : '',
+    memory: [chat.summary && `[Краткое содержание прошлых событий]\n${chat.summary}`, chat.memory && `[Память]\n${chat.memory}`].filter(Boolean).join('\n\n'),
+    formatting: M(preset.formatting),
+    chatInstructions: M([preset.chatInstructions, chat.chatInstructions].filter(Boolean).join('\n')),
+    jailbreak: M([preset.jailbreak, speaker.postHistoryInstructions?.replace(/\{\{original\}\}/gi, preset.jailbreak)].filter(Boolean).join('\n')),
+  };
+
+  const order = preset.order?.length ? preset.order : DEFAULT_ORDER;
+  const histIdx = order.indexOf('history');
+  const pre = order.slice(0, histIdx < 0 ? order.length : histIdx);
+  const post = histIdx < 0 ? [] : order.slice(histIdx + 1);
+
+  const sections: Section[] = [];
+  const push = (block: string, role: ChatMsg['role'], content: string) => {
+    if (content && content.trim()) sections.push({ block, role, content, tokens: estimateTokens(content, inp.charsPerToken) });
+  };
+  for (const b of pre) push(BLOCK_LABELS[b], 'system', blocks[b] ?? '');
+
+  // History messages (pinned ones are always kept).
+  const histMsgs: { m: Chat['messages'][number]; msg: ChatMsg }[] = history.map((m) => {
+    const isUser = m.role === 'user';
+    let content = applyRegex(textOf(m), inp.regex, 'prompt', isUser);
+    if (inp.characters.length > 1 && !isUser && m.role === 'assistant') content = `${m.name}: ${content}`;
+    return { m, msg: { role: m.role, content, name: m.name } };
+  });
+  if (inp.continueText !== undefined && histMsgs.length && histMsgs[histMsgs.length - 1].m.role === 'assistant') histMsgs.pop();
+
+  const postSections: Section[] = [];
+  for (const b of post) if (blocks[b]) postSections.push({ block: BLOCK_LABELS[b], role: 'system', content: blocks[b]!, tokens: estimateTokens(blocks[b]!, inp.charsPerToken) });
+
+  const fixed = sections.reduce((s, x) => s + x.tokens, 0) + postSections.reduce((s, x) => s + x.tokens, 0);
+  let budget = Math.max(256, inp.maxContext - inp.maxResponse - fixed);
+  const depthLimit = chat.contextDepth > 0 ? chat.contextDepth : Infinity;
+  const kept: typeof histMsgs = [];
+  let dropped = 0;
+  for (let i = histMsgs.length - 1; i >= 0; i--) {
+    const h = histMsgs[i];
+    const t = estimateTokens(h.msg.content, inp.charsPerToken) + 4;
+    const within = kept.length < depthLimit && t <= budget;
+    if (within || h.m.pinned) { kept.unshift(h); budget -= t; } else dropped++;
+  }
+
+  // Author's note + at-depth lore injected N messages from the end.
+  const an = [chat.authorsNote || preset.authorsNote, loreStr(lore.before_an)].filter(Boolean).join('\n');
+  const anFull = [an, loreStr(lore.after_an)].filter(Boolean).join('\n');
+  const injections: { depth: number; content: string; label: string }[] = [];
+  if (anFull.trim()) injections.push({ depth: chat.authorsNote ? chat.authorsNoteDepth : preset.authorsNoteDepth, content: `[Author's note: ${M(anFull)}]`, label: "Author's Note" });
+  for (const a of lore.at_depth) injections.push({ depth: a.entry.depth, content: M(a.entry.content), label: `Lore@${a.entry.depth}: ${a.entry.title || a.entry.keys[0] || ''}` });
+
+  const histOut: { label: string; msg: ChatMsg }[] = kept.map((h) => ({ label: `История (${h.m.role === 'user' ? user : h.m.name})${h.m.pinned ? ' 📌' : ''}`, msg: h.msg }));
+  for (const inj of injections.sort((a, b) => b.depth - a.depth)) {
+    const at = Math.max(0, histOut.length - inj.depth);
+    histOut.splice(at, 0, { label: inj.label, msg: { role: 'system', content: inj.content } });
+  }
+  for (const h of histOut) push(h.label, h.msg.role, h.msg.content);
+  for (const s of postSections) sections.push(s);
+  if (inp.continueText !== undefined) push('Продолжение', 'assistant', inp.continueText);
+
+  const messages: ChatMsg[] = sections.map((s) => ({ role: s.role, content: s.content }));
+  if (inp.characters.length > 1 && inp.continueText === undefined) messages.push({ role: 'system', content: `Write the next reply as ${speaker.name} only.` });
+  return { messages, sections, activated, totalTokens: sections.reduce((s, x) => s + x.tokens, 0), droppedMessages: dropped };
+}
+
+/** Group RP: choose next speaker — the character mentioned last in the user's message, else round-robin. */
+export function pickSpeaker(chat: Chat, chars: Character[]): Character {
+  if (chars.length === 1) return chars[0];
+  const last = [...chat.messages].reverse().find((m) => !m.excluded);
+  if (last?.role === 'user') {
+    const t = (last.swipes[last.swipeIndex]?.text ?? '').toLowerCase();
+    let best: Character | undefined, pos = -1;
+    for (const c of chars) { const i = t.lastIndexOf(c.name.toLowerCase()); if (i > pos) { pos = i; best = c; } }
+    if (best) return best;
+  }
+  const lastAi = [...chat.messages].reverse().find((m) => m.role === 'assistant');
+  const idx = chars.findIndex((c) => c.id === lastAi?.characterId);
+  return chars[(idx + 1) % chars.length];
+}

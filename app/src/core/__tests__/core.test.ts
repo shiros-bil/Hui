@@ -1,0 +1,207 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { activateLore, importLorebook, exportLorebookST, newEntry, newLorebook } from '../lorebook';
+import { blankCharacter, characterFromPng, characterToPng, cardToCharacter, BLANK_PNG_B64, readPngText } from '../cards';
+import { base64ToBytes, b64ToUtf8, utf8ToB64 } from '../bytes';
+import { renderMarkdown } from '../markdown';
+import { buildPrompt, defaultPreset, pickSpeaker } from '../prompt';
+import { buildOpenAIBody, buildAnthropicBody, newProvider, sessionHeaders, sseEvents, runChat, DEFAULT_PARAMS, ApiError } from '../providers';
+import { windowsFromHeaders, windowsFromUsageJson } from '../opencode';
+import { applyMacros, sessionId } from '../util';
+import type { Chat } from '../types';
+
+const chatWith = (texts: [string, string][], extra: Partial<Chat> = {}): Chat => ({
+  id: 'c', title: 't', characterIds: ['a'], lorebookIds: [], disabledLorebookIds: [], sessionId: 's', authorsNote: '', authorsNoteDepth: 2,
+  chatInstructions: '', summary: '', memory: '', contextDepth: 0, createdAt: 0, updatedAt: 0,
+  messages: texts.map(([role, t], i) => ({ id: 'm' + i, role: role as any, name: role === 'user' ? 'Bob' : 'Alice', characterId: role === 'user' ? undefined : 'a', swipes: [{ text: t, createdAt: 0 }], swipeIndex: 0, pinned: false, excluded: false, createdAt: 0 })),
+  ...extra,
+});
+
+test('lorebook: keys, regex, secondary logic, constant, scan depth, budget', () => {
+  const b = newLorebook({ scanDepth: 2, tokenBudget: 1000 });
+  b.entries = [
+    newEntry({ id: 'dragon', keys: ['дракон'], content: 'Драконы живут в горах', priority: 10 }),
+    newEntry({ id: 're', keys: ['/sw(or|ord)d?/i'], content: 'Меч', priority: 5 }),
+    newEntry({ id: 'sel', keys: ['king'], secondaryKeys: ['queen'], selective: true, selectiveLogic: 'AND_ANY', content: 'Royal' }),
+    newEntry({ id: 'const', constant: true, content: 'Мир Эйра' }),
+    newEntry({ id: 'old', keys: ['ancient'], content: 'Old' }),
+    newEntry({ id: 'off', keys: ['дракон'], content: 'X', enabled: false }),
+    newEntry({ id: 'whole', keys: ['cat'], matchWholeWords: true, content: 'Cat' }),
+  ];
+  const r = activateLore({ messages: ['ancient ruins', 'Я вижу ДРАКОНА и SWORD', 'the king alone, concatenate'], books: [b] });
+  const ids = r.map((x) => x.entry.id);
+  assert.ok(ids.includes('dragon'));
+  assert.ok(ids.includes('re'));
+  assert.ok(ids.includes('const'));
+  assert.ok(!ids.includes('sel'), 'secondary key missing');
+  assert.ok(!ids.includes('old'), 'outside scan depth');
+  assert.ok(!ids.includes('off'));
+  assert.ok(!ids.includes('whole'), 'whole word only');
+  const r2 = activateLore({ messages: ['the king and queen', 'a cat'], books: [b] });
+  assert.ok(r2.some((x) => x.entry.id === 'sel'));
+  assert.ok(r2.some((x) => x.entry.id === 'whole'));
+  // probability
+  b.entries[0].probability = 0;
+  assert.ok(!activateLore({ messages: ['дракон'], books: [b], random: () => 0.5 }).some((x) => x.entry.id === 'dragon'));
+});
+
+test('lorebook: recursion and token budget', () => {
+  const b = newLorebook({ recursive: true, tokenBudget: 10 });
+  b.entries = [newEntry({ id: 'a', keys: ['alpha'], content: 'mentions beta', priority: 2 }), newEntry({ id: 'b', keys: ['beta'], content: 'x'.repeat(200), priority: 1 })];
+  const r = activateLore({ messages: ['alpha'], books: [b], charsPerToken: 4 });
+  assert.deepEqual(r.map((x) => x.entry.id), ['a']); // b activated recursively but exceeds budget
+  b.tokenBudget = 1000;
+  assert.equal(activateLore({ messages: ['alpha'], books: [b] }).length, 2);
+});
+
+test('lorebook: SillyTavern import/export roundtrip', () => {
+  const st = { entries: { 0: { uid: 0, key: ['a', 'b'], keysecondary: ['c'], comment: 'T', content: 'C', constant: false, selective: true, selectiveLogic: 3, order: 50, position: 4, disable: false, depth: 2, probability: 70, useProbability: true } } };
+  const b = importLorebook(st, 'X');
+  const e = b.entries[0];
+  assert.deepEqual([e.keys, e.secondaryKeys, e.selectiveLogic, e.priority, e.position, e.depth, e.probability], [['a', 'b'], ['c'], 'AND_ALL', 50, 'at_depth', 2, 70]);
+  const back = importLorebook(exportLorebookST(b));
+  assert.equal(back.entries[0].selectiveLogic, 'AND_ALL');
+  assert.equal(back.entries[0].position, 'at_depth');
+});
+
+test('cards: PNG V2/V3 roundtrip with unicode and embedded lorebook', () => {
+  const lb = newLorebook({ name: 'LB' });
+  lb.entries.push(newEntry({ keys: ['замок'], content: 'Старый замок' }));
+  const c = blankCharacter({ name: 'Алиса 🐇', description: 'Описание', firstMessage: 'Привет, {{user}}!', tags: ['фэнтези'], lorebook: lb, alternateGreetings: ['Hi'] });
+  const png = characterToPng(c, base64ToBytes(BLANK_PNG_B64));
+  const t = readPngText(png);
+  assert.ok(t.chara && t.ccv3);
+  assert.equal(JSON.parse(b64ToUtf8(t.ccv3)).spec, 'chara_card_v3');
+  const back = characterFromPng(png);
+  assert.equal(back.name, 'Алиса 🐇');
+  assert.equal(back.firstMessage, 'Привет, {{user}}!');
+  assert.deepEqual(back.alternateGreetings, ['Hi']);
+  assert.equal(back.lorebook?.entries[0].content, 'Старый замок');
+  // re-export replaces chunks instead of duplicating
+  const png2 = characterToPng(back, png);
+  assert.equal(Object.keys(readPngText(png2)).length, 2);
+});
+
+test('cards: V1 flat JSON', () => {
+  const c = cardToCharacter({ name: 'Bob', description: 'd', personality: 'p', first_mes: 'hi', mes_example: '<START>' });
+  assert.equal(c.firstMessage, 'hi');
+  assert.throws(() => cardToCharacter({ foo: 1 }));
+});
+
+test('bytes: utf8 base64 roundtrip', () => {
+  const s = 'Тест ✓ 𝄞 emoji 🐇';
+  assert.equal(b64ToUtf8(utf8ToB64(s)), s);
+});
+
+test('markdown: GFM rendered, XSS stripped', () => {
+  const h = renderMarkdown('# T\n\n**b** *i* ||spoil|| $x^2$\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js\nlet a\n```\n> q\n- [x] done');
+  for (const s of ['<h1', '<strong>', '<em>', 'class="spoiler"', 'class="math"', '<table', '<pre>', '<blockquote', 'type="checkbox"']) assert.ok(h.includes(s), s);
+  const evil = renderMarkdown('<img src=x onerror=alert(1)><script>alert(1)</script><a href="javascript:alert(1)">l</a><iframe src="https://x"></iframe><div style="color:red;background:url(https://evil)">s</div><span style="color: red">ok</span>');
+  assert.ok(!/onerror|<script|javascript:|<iframe|url\(/i.test(evil), evil);
+  assert.ok(evil.includes('color:red') || evil.includes('color: red'));
+  const noHtml = renderMarkdown('<b>x</b> **y**', false);
+  assert.ok(noHtml.includes('&lt;b&gt;') && noHtml.includes('<strong>'));
+});
+
+test('prompt: macros, persona, lore, author note depth, pinned, context trimming', () => {
+  const ch = blankCharacter({ id: 'a', name: 'Alice', description: '{{char}} likes {{user}}', scenario: 'Forest', exampleMessages: '<START>\n{{char}}: hi' });
+  ch.lorebook = newLorebook({ name: 'cb' });
+  ch.lorebook.entries.push(newEntry({ keys: ['sword'], content: 'The sword of {{char}}', position: 'at_depth', depth: 1 }));
+  const msgs: [string, string][] = Array.from({ length: 40 }, (_, i) => [i % 2 ? 'assistant' : 'user', `msg ${i} ` + 'x'.repeat(200)]);
+  msgs.push(['user', 'I raise my sword']);
+  const chat = chatWith(msgs, { authorsNote: 'Be dark', authorsNoteDepth: 2 });
+  chat.messages[0].pinned = true;
+  const out = buildPrompt({ chat, characters: [ch], speaker: ch, persona: { id: 'p', name: 'Bob', description: 'A knight', appearance: '', personality: '', biography: '', age: '30', speakingStyle: '', extra: '' }, userName: 'U', preset: defaultPreset(), lorebooks: [], regex: [], maxContext: 2000, maxResponse: 300, charsPerToken: 4 });
+  const all = out.messages.map((m) => m.content).join('\n');
+  assert.ok(all.includes('Alice likes Bob'));
+  assert.ok(all.includes('A knight'));
+  assert.ok(all.includes('The sword of Alice'));
+  assert.ok(out.droppedMessages > 0);
+  assert.ok(all.includes('msg 0 '), 'pinned message kept');
+  const an = out.messages.findIndex((m) => m.content.includes('Be dark'));
+  assert.ok(an > out.messages.length - 5);
+  assert.ok(out.totalTokens <= 2000);
+});
+
+test('group speaker selection', () => {
+  const a = blankCharacter({ id: 'a', name: 'Alice' }), b = blankCharacter({ id: 'b', name: 'Bob' });
+  const chat = chatWith([['user', 'hey Bob, what do you think?']], { characterIds: ['a', 'b'] });
+  assert.equal(pickSpeaker(chat, [a, b]).id, 'b');
+});
+
+test('providers: capability-aware bodies and session header', () => {
+  const oai = newProvider('openai');
+  const body = buildOpenAIBody(oai, { messages: [{ role: 'user', content: 'hi' }], params: { ...DEFAULT_PARAMS, topK: 40, repetitionPenalty: 1.1 }, model: 'm', stream: true, kind: 'chat' });
+  assert.equal(body.top_k, undefined);
+  assert.equal(body.repetition_penalty, undefined);
+  const orr = buildOpenAIBody(newProvider('openrouter'), { messages: [], params: { ...DEFAULT_PARAMS, topK: 40, repetitionPenalty: 1.1 }, model: 'm', stream: false, kind: 'chat' });
+  assert.equal(orr.top_k, 40);
+  const an = buildAnthropicBody(newProvider('anthropic'), { messages: [{ role: 'system', content: 'S' }, { role: 'assistant', content: 'a' }, { role: 'user', content: 'u1' }, { role: 'user', content: 'u2' }], params: DEFAULT_PARAMS, model: 'c', stream: false, kind: 'chat' });
+  assert.equal(an.system, 'S');
+  assert.equal(an.messages[0].role, 'user');
+  assert.equal(an.messages[an.messages.length - 1].content, 'u1\n\nu2');
+  const go = newProvider('opencode-go');
+  assert.deepEqual(sessionHeaders(go, { kind: 'chat', sessionId: 'abc' }), { 'x-opencode-session': 'abc' });
+  assert.deepEqual(sessionHeaders(go, { kind: 'summary', sessionId: 'abc' }), {});
+  assert.deepEqual(sessionHeaders(go, { kind: 'models', sessionId: 'abc' }), {});
+  assert.deepEqual(sessionHeaders(oai, { kind: 'chat', sessionId: 'abc' }), {});
+});
+
+function fakeStream(chunks: string[], status = 200, headers: Record<string, string> = {}) {
+  const enc = new TextEncoder();
+  return {
+    ok: status < 400, status,
+    headers: new Map(Object.entries(headers)),
+    body: new ReadableStream({ start(c) { for (const ch of chunks) c.enqueue(enc.encode(ch)); c.close(); } }),
+    text: async () => chunks.join(''), json: async () => JSON.parse(chunks.join('')),
+  };
+}
+
+test('providers: OpenAI SSE streaming split across chunk boundaries + headers', async () => {
+  const p = newProvider('opencode-go'); p.model = 'm';
+  let seen: any;
+  const f = async (url: string, init: any) => { seen = { url, init }; return fakeStream(['data: {"choices":[{"delta":{"content":"Hel"}}]}\n', '\ndata: {"choices":[{"delta":{"content":"lo"}}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":2}}\n\ndata: [DONE]\n\n'], 200, { 'x-ratelimit-remaining-requests': '9' }); };
+  const toks: string[] = [];
+  const r = await runChat(p, 'k', { messages: [{ role: 'user', content: 'hi' }], params: DEFAULT_PARAMS, model: 'm', stream: true, kind: 'chat', sessionId: 'S1', onToken: (d) => toks.push(d) }, f);
+  assert.equal(r.text, 'Hello');
+  assert.deepEqual(toks, ['Hel', 'lo']);
+  assert.equal(r.completionTokens, 2);
+  assert.equal(seen.init.headers['x-opencode-session'], 'S1');
+  assert.equal(seen.init.headers['User-Agent'], 'ai-rp-studio/1.0');
+  assert.equal(seen.url, 'https://opencode.ai/zen/go/v1/chat/completions');
+});
+
+test('providers: anthropic stream + error classification', async () => {
+  const p = newProvider('anthropic');
+  const f = async () => fakeStream(['event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":3}}}\n\n', 'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}\n\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}\n\n']);
+  const r = await runChat(p, 'k', { messages: [{ role: 'user', content: 'x' }], params: DEFAULT_PARAMS, model: 'c', stream: true, kind: 'chat' }, f);
+  assert.equal(r.text, 'Hi');
+  const bad = async () => ({ ok: false, status: 429, headers: new Map([['retry-after', '30']]), text: async () => '{"error":{"message":"Rate limit"}}' });
+  await assert.rejects(runChat(p, 'k', { messages: [], params: DEFAULT_PARAMS, model: 'c', stream: false, kind: 'chat' }, bad), (e: any) => e instanceof ApiError && e.kind === 'rate' && e.retryAfter === 30);
+  const auth = async () => ({ ok: false, status: 401, headers: new Map(), text: async () => 'invalid key' });
+  await assert.rejects(runChat(p, 'k', { messages: [], params: DEFAULT_PARAMS, model: 'c', stream: false, kind: 'chat' }, auth), (e: any) => e.kind === 'auth');
+});
+
+test('sse: whole-body fallback', async () => {
+  const out: string[] = [];
+  for await (const d of sseEvents({ text: async () => 'data: a\n\ndata: b\n\n' })) out.push(d);
+  assert.deepEqual(out, ['a', 'b']);
+});
+
+test('opencode: only real data, parsed from headers / json', () => {
+  assert.deepEqual(windowsFromHeaders({ 'content-type': 'x' }), []);
+  const w = windowsFromHeaders({ 'x-ratelimit-limit-requests': '100', 'x-ratelimit-remaining-requests': '25', 'x-ratelimit-reset-requests': '60' }, 1000);
+  assert.equal(w[0].percent, 75);
+  assert.equal(w[0].resetsAt, 61000);
+  const j = windowsFromUsageJson({ rolling_5h: { used: 2, limit: 8, resets_at: 1700000000 }, weekly: { percent: 0.5 } }, 0);
+  assert.equal(j.length, 2);
+  assert.equal(j[0].label, 'Лимит 5 часов');
+  assert.equal(j[0].percent, 25);
+  assert.equal(j[1].label, 'Недельный лимит');
+  assert.equal(j[1].percent, 50);
+});
+
+test('util: macros and session id', () => {
+  assert.equal(applyMacros('{{char}} & {{ USER }} {{unknown}} <BOT>', { char: 'A', user: 'B' }), 'A & B {{unknown}} A');
+  assert.match(sessionId(), /^[0-9a-f-]{36}$/);
+});
