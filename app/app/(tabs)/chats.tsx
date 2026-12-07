@@ -24,7 +24,7 @@ export default function Chats() {
       <FlatList
         data={list}
         keyExtractor={(x) => x.ch.id}
-        contentContainerStyle={{ padding: 16 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
         ListHeaderComponent={<Field placeholder="Поиск по истории чатов" value={q} onChangeText={setQ} />}
         ListEmptyComponent={<Empty icon="chatbubbles-outline" title={q ? 'Ничего не найдено' : 'Нет чатов'} />}
         renderItem={({ item: { ch, hit }, index }) => {

@@ -38,7 +38,7 @@ export default function Characters() {
       <FlatList
         data={list}
         keyExtractor={(x) => x.id}
-        contentContainerStyle={{ padding: 16 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
         ListHeaderComponent={<>
           <Field placeholder="Поиск" value={q} onChangeText={setQ} />
           <Row style={{ flexWrap: 'wrap', gap: 0 }}>

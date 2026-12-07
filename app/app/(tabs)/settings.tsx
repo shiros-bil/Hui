@@ -41,12 +41,18 @@ export default function Settings() {
 
       <FadeIn index={1}>
         <H>Модель</H>
-        <Dropdown
+        {st.providers.length ? (
+          <Dropdown
           value={activeProv}
           items={st.providers.map((p) => ({ value: p.id, label: p.name, sub: `${presetOf(p.kind).label} · ${p.model || 'модель не выбрана'}`, icon: PROVIDER_ICON(p.kind) }))}
           onChange={(v) => st.setSettings({ activeProviderId: v })}
-          placeholder="Не подключено — нажмите «Управление»"
+          placeholder="Не подключено"
         />
+        ) : (
+          <Card onPress={() => router.push('/providers')}>
+            <Row><Ionicons name="add-circle-outline" size={22} color={c.text} /><T bold style={{ flex: 1 }}>Подключить модель</T><Ionicons name="chevron-forward" size={18} color={c.dim} /></Row>
+          </Card>
+        )}
       </FadeIn>
 
       <View style={{ height: 8 }} />
@@ -63,7 +69,7 @@ export default function Settings() {
           </Card>
         </FadeIn>
       ))}
-      <T color={c.dim} size={11} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.3</T>
+      <T color={c.dim} size={11} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.3.1</T>
     </Screen>
   );
 }

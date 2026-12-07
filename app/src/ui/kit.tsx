@@ -20,7 +20,7 @@ export function Screen({ children, scroll = true, pad = true, style }: { childre
   const ins = useSafeAreaInsets();
   if (!scroll) return <View style={[{ flex: 1, backgroundColor: c.bg }, pad && { padding: 16 }, style]}>{children}</View>;
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={[pad && { padding: 16, paddingBottom: 32 + ins.bottom }, style]} keyboardShouldPersistTaps="handled">
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={[pad && { padding: 16, paddingBottom: 110 + ins.bottom }, style]} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   );

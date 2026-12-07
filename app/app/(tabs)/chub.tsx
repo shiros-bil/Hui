@@ -65,7 +65,7 @@ export default function Chub() {
         keyExtractor={(x) => String(x.id ?? x.fullPath)}
         numColumns={2}
         columnWrapperStyle={{ gap: 10 }}
-        contentContainerStyle={{ padding: 16 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 120 }}
         onEndReached={() => !loading && items.length >= page * 24 && load(page + 1)}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={<>
