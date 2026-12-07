@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useStore } from '../../src/state/store';
@@ -15,6 +15,8 @@ const SORTS: { value: ChubSort; label: string; icon: keyof typeof Ionicons.glyph
   { value: 'download_count', label: 'Популярные', icon: 'trending-up' }, { value: 'star_count', label: 'Звёзды', icon: 'star' },
   { value: 'last_activity_at', label: 'Активные', icon: 'pulse' }, { value: 'created_at', label: 'Новые', icon: 'sparkles' },
 ];
+
+const NSFW_RED = '#E5484D';
 
 function Pill({ label, icon, active, onPress, tone }: { label: string; icon: keyof typeof Ionicons.glyphMap; active: boolean; onPress: () => void; tone?: string }) {
   const { c } = useTheme();
@@ -120,9 +122,12 @@ export default function Chub() {
             </View>
           ) : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, marginBottom: 12 }} contentContainerStyle={{ paddingHorizontal: 16 }}>
-            {SORTS.map((o) => <Pill key={o.value} label={o.label} icon={o.icon} active={sort === o.value} onPress={() => setSort(o.value)} />)}
+            <Pressable onPress={() => useStore.getState().setSettings({ chubNsfw: !s.chubNsfw })} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 36, paddingLeft: 14, paddingRight: 6, borderRadius: 18, marginRight: 8, backgroundColor: s.chubNsfw ? '#E5484D22' : c.card, borderWidth: 1, borderColor: s.chubNsfw ? NSFW_RED : c.border }}>
+              <T size={13} bold color={s.chubNsfw ? NSFW_RED : c.sub}>NSFW</T>
+              <Switch value={s.chubNsfw} onValueChange={(v) => useStore.getState().setSettings({ chubNsfw: v })} trackColor={{ false: c.border, true: NSFW_RED }} thumbColor={s.chubNsfw ? '#fff' : c.sub} ios_backgroundColor={c.border} style={{ transform: [{ scale: 0.85 }] }} />
+            </Pressable>
             <View style={{ width: 1, backgroundColor: c.border, marginRight: 8, marginVertical: 6 }} />
-            <Pill label="18+" icon={s.chubNsfw ? 'flame' : 'flame-outline'} tone="#E5484D" active={s.chubNsfw} onPress={() => useStore.getState().setSettings({ chubNsfw: !s.chubNsfw })} />
+            {SORTS.map((o) => <Pill key={o.value} label={o.label} icon={o.icon} active={sort === o.value} onPress={() => setSort(o.value)} />)}
           </ScrollView>
           {err ? <Card style={{ borderColor: c.danger }}><T color={c.danger}>{err}</T><T size={13} color={c.sub}>Каталог недоступен. Импортируйте файл вручную:</T><Row style={{ marginTop: 8 }}><Btn small title="PNG/JSON персонажа" onPress={importCharacterFile} /><Btn small kind="ghost" title="Лорбук JSON" onPress={importLorebookFile} /></Row></Card> : null}
         </>}

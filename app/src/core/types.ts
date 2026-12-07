@@ -229,4 +229,5 @@ export interface AppSettings {
   regexSeeded?: boolean;
   autoTranslate: boolean; // Google Translate of imported cards / Chub catalog into the phone language
   showThinking: boolean; // show model reasoning (<think>) collapsed in chat
+  confirmDelete: boolean; // ask before deleting characters / chats
 }

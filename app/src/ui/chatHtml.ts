@@ -59,11 +59,18 @@ ${clrCss(c)}
 .sw{display:inline-flex;align-items:center;gap:2px;margin-top:10px;color:${c.sub};font-size:.78em;user-select:none;border:1px solid ${c.border};border-radius:999px;padding:0 4px}
 .sw span{padding:3px 6px}
 .sw .a{font-size:1.25em;padding:0 8px;color:${c.text}}
+.ft{display:flex;align-items:center;gap:8px;margin-top:8px}
+.ft .sw{margin-top:0}
+.m.user .ft{justify-content:flex-end;margin-top:4px}
+.dots{display:inline-flex;align-items:center;justify-content:center;width:34px;height:26px;border-radius:13px;color:${c.sub};font-size:1.1em;letter-spacing:1px;user-select:none;border:1px solid transparent}
+.dots:active{background:${c.card2};border-color:${c.border}}
+#down{position:fixed;right:14px;bottom:14px;width:42px;height:42px;border-radius:21px;background:${c.card};border:1px solid ${c.border};color:${c.text};display:flex;align-items:center;justify-content:center;font-size:20px;box-shadow:0 6px 18px rgba(0,0,0,.45);opacity:0;transform:translateY(12px) scale(.9);pointer-events:none;transition:opacity .2s,transform .2s}
+#down.on{opacity:1;transform:none;pointer-events:auto}
 .cursor::after{content:"▍";animation:blink 1s infinite;color:${c.sub}}
 @keyframes blink{50%{opacity:0}}
 .pin{font-size:.85em}
 ${customCss}
-</style></head><body><div id="list"></div>
+</style></head><body><div id="list"></div><div id="down" aria-label="down">↓</div>
 <script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/highlight.min.js"></script>
 <script nonce="${nonce}">
@@ -81,17 +88,17 @@ ${customCss}
     var av=avatars[m.avatarKey];
     var avh=av?'<img class="av" src="'+esc(av)+'">':'<div class="av">'+esc((m.name||'?').slice(0,1).toUpperCase())+'</div>';
     var sw=(m.swipes>1||(m.canSwipe&&!m.streaming))&&m.role!=='user'?'<div class="sw"><span class="a" data-act="swl">‹</span><span>'+(m.si+1)+'/'+m.swipes+'</span><span class="a" data-act="swr">›</span></div>':'';
+    var ft='<div class="ft">'+(m.role==='user'?'':sw)+(m.streaming?'':'<span class="dots" data-act="menu">•••</span>')+'</div>';
     var flags=(m.pinned?' <span class="pin">📌</span>':'')+(m.excluded?' <span class="pin">⊘</span>':'');
     if(m.att!==undefined) atts[m.id]=m.att;
     var ah=atts[m.id]?'<div class="atts">'+atts[m.id]+'</div>':'';
-    if(m.role==='user') d.innerHTML=ah+(m.html.trim()?'<div class="b"><div class="c">'+m.html+'</div></div>':'')+(flags?'<div class="n" style="margin:4px 4px 0">'+flags+'</div>':'');
-    else d.innerHTML='<div class="n">'+avh+'<span>'+esc(m.name)+'</span>'+flags+'</div><div class="b"><div class="c'+(m.streaming?' cursor':'')+'">'+m.html+'</div></div>'+sw;
+    if(m.role==='user') d.innerHTML=ah+(m.html.trim()?'<div class="b"><div class="c">'+m.html+'</div></div>':'')+(flags?'<div class="n" style="margin:4px 4px 0">'+flags+'</div>':'')+ft;
+    else d.innerHTML='<div class="n">'+avh+'<span>'+esc(m.name)+'</span>'+flags+'</div><div class="b"><div class="c'+(m.streaming?' cursor':'')+'">'+m.html+'</div></div>'+ft;
     enhance(d);
     return d;
   }
   window.setAvatars=function(a){avatars=a;};
   window.render=function(msgs,scroll){
-    var atBottom=(window.innerHeight+window.scrollY)>=document.body.scrollHeight-80;
     var ids={};
     msgs.forEach(function(m,i){
       ids[m.id]=1;
@@ -106,8 +113,14 @@ ${customCss}
       if(ex) list.replaceChild(n,ex); else if(list.children[i]) list.insertBefore(n,list.children[i]); else list.appendChild(n);
     });
     Array.prototype.slice.call(list.children).forEach(function(c){if(!ids[c.id.slice(2)]) list.removeChild(c);});
-    if(scroll||atBottom) window.scrollTo(0,document.body.scrollHeight);
+    // Only jump when asked (opening the chat, sending a message) — never follow the stream on its own.
+    if(scroll) window.scrollTo(0,document.body.scrollHeight);
+    updDown();
   };
+  var down=document.getElementById('down');
+  function updDown(){var far=document.body.scrollHeight-(window.innerHeight+window.scrollY)>240;down.classList.toggle('on',far);}
+  window.addEventListener('scroll',updDown,{passive:true});
+  down.addEventListener('click',function(){window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'});});
   var tx=0,ty=0,tid=null,lp=null,moved=false;
   document.addEventListener('click',function(e){
     var t=e.target;
@@ -116,14 +129,13 @@ ${customCss}
     var act=t.getAttribute&&t.getAttribute('data-act');
     var m=t.closest&&t.closest('.m'); if(!m) return;
     var id=m.id.slice(2);
-    if(act==='swl') post({type:'swipe',id:id,dir:-1}); else if(act==='swr') post({type:'swipe',id:id,dir:1});
+    if(act==='swl') post({type:'swipe',id:id,dir:-1}); else if(act==='swr') post({type:'swipe',id:id,dir:1}); else if(act==='menu') post({type:'menu',id:id});
   });
   document.addEventListener('touchstart',function(e){var m=e.target.closest&&e.target.closest('.m');tid=m?m.id.slice(2):null;tx=e.touches[0].clientX;ty=e.touches[0].clientY;moved=false;
-    clearTimeout(lp);lp=setTimeout(function(){if(tid&&!moved)post({type:'menu',id:tid});},480);},{passive:true});
+},{passive:true});
   document.addEventListener('touchmove',function(e){var dx=e.touches[0].clientX-tx,dy=e.touches[0].clientY-ty;if(Math.abs(dx)>10||Math.abs(dy)>10){moved=true;clearTimeout(lp);}},{passive:true});
   document.addEventListener('touchend',function(e){clearTimeout(lp);if(!tid)return;var dx=e.changedTouches[0].clientX-tx,dy=e.changedTouches[0].clientY-ty;
     if(Math.abs(dx)>70&&Math.abs(dy)<40){post({type:'swipe',id:tid,dir:dx<0?1:-1});}});
-  document.addEventListener('contextmenu',function(e){var m=e.target.closest&&e.target.closest('.m');if(m){e.preventDefault();post({type:'menu',id:m.id.slice(2)});}});
   post({type:'ready'});
 })();
 </script></body></html>`;

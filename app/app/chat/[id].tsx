@@ -33,6 +33,8 @@ export default function ChatScreen() {
   const [atts, setAtts] = useState<Attachment[]>([]);
   const [attBusy, setAttBusy] = useState(false);
   const sentAtt = useRef(new Set<string>());
+  const [queued, setQueued] = useState<{ text: string; atts: Attachment[] } | null>(null);
+  const lastLen = useRef(-1);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<Message | null>(null);
   const [edit, setEdit] = useState<{ m: Message; text: string } | null>(null);
@@ -69,7 +71,11 @@ export default function ChatScreen() {
       if (m.attachments?.length && !sentAtt.current.has(m.id)) { sentAtt.current.add(m.id); att = attHtml(m.attachments); }
       return { id: m.id, role: m.role, name: m.name, html, ...(att !== undefined ? { att } : {}), si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, avatarKey: m.role === 'user' ? 'user' : m.characterId };
     });
-    web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)});true;`);
+    // Scroll only on open and when the user's own message appears — not while the reply streams.
+    const fresh = chat.messages.slice(Math.max(0, lastLen.current)).some((m) => m.role === 'user');
+    const scroll = lastLen.current < 0 || (chat.messages.length > lastLen.current && fresh);
+    lastLen.current = chat.messages.length;
+    web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)},${scroll});true;`);
   }, [ready, chat, regex, s.allowHtml, s.showThinking]); // eslint-disable-line
 
   if (!chat) return <View style={{ flex: 1, backgroundColor: c.bg }}><Stack.Screen options={{ title: 'Чат' }} /><T>Чат не найден</T></View>;
@@ -86,11 +92,18 @@ export default function ChatScreen() {
   };
 
   const send = () => {
-    if (busy || attBusy) return;
+    if (attBusy || (!text.trim() && !atts.length)) { if (!busy && !attBusy) run(sendUserMessage(chat.id, '', tick)); return; }
     const t = text, a = atts;
     setText(''); setAtts([]);
+    if (busy) { setQueued({ text: t, atts: a }); return; } // sent automatically when the current reply finishes
     run(sendUserMessage(chat.id, t, tick, a));
   };
+
+  useEffect(() => {
+    if (busy || !queued || !chat) return;
+    const q = queued; setQueued(null);
+    run(sendUserMessage(chat.id, q.text, tick, q.atts));
+  }, [busy, queued]); // eslint-disable-line
 
   const addAtts = async (fn: () => Promise<Attachment[] | { files: Attachment[]; skipped: string[] }>) => {
     setAttBusy(true);
@@ -152,9 +165,16 @@ export default function ChatScreen() {
         setSupportMultipleWindows={false}
         onShouldStartLoadWithRequest={(r: { url: string }) => r.url === 'about:blank' || r.url.startsWith('data:')}
         style={{ flex: 1, backgroundColor: c.bg }}
-        onLoadStart={() => { sentAtt.current.clear(); setReady(false); }}
+        onLoadStart={() => { sentAtt.current.clear(); lastLen.current = -1; setReady(false); }}
       />
       <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: (kb > 0 ? kb : ins.bottom) + 8, backgroundColor: c.bg }}>
+        {queued && (
+          <Pressable onPress={() => { setText(queued.text); setAtts(queued.atts); setQueued(null); }} style={{ alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 8, maxWidth: '85%' }}>
+            <Ionicons name="time-outline" size={14} color={c.sub} />
+            <T size={12} color={c.sub} numberOfLines={1} style={{ flexShrink: 1 }}>В очереди: {queued.text || `${queued.atts.length} влож.`}</T>
+            <Ionicons name="close" size={14} color={c.dim} />
+          </Pressable>
+        )}
         {atts.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 4, paddingBottom: 8 }}>
             {atts.map((a) => (
@@ -177,7 +197,7 @@ export default function ChatScreen() {
             const ps = chatParticipants(chat);
             Alert.alert('Кто ответит?', undefined, [...ps.slice(0, 3).map((p) => ({ text: p.name, onPress: () => run(generate(chat.id, { type: 'new', speakerId: p.id }, tick)) })), { text: 'Отмена', style: 'cancel' as const }]);
           }} />}
-          <IconBtn icon={attBusy ? 'hourglass-outline' : 'attach'} size={22} color={c.sub} disabled={busy || attBusy} onPress={attach} />
+          <IconBtn icon={attBusy ? 'hourglass-outline' : 'attach'} size={22} color={c.sub} disabled={attBusy} onPress={attach} />
           <TextInput
             value={text}
             onChangeText={setText}
@@ -186,7 +206,8 @@ export default function ChatScreen() {
             multiline
             style={{ flex: 1, color: c.text, paddingTop: 9, paddingBottom: 9, maxHeight: 150, fontSize: 15 * s.fontScale }}
           />
-          <SendButton busy={busy} hasText={!!text.trim() || atts.length > 0} onSend={send} onStop={() => stopGeneration(chat.id)} />
+          {busy && (!!text.trim() || atts.length > 0) && <IconBtn icon="stop-circle-outline" size={22} color={c.sub} onPress={() => stopGeneration(chat.id)} />}
+          <SendButton busy={busy && !text.trim() && !atts.length} hasText={!!text.trim() || atts.length > 0} onSend={send} onStop={() => stopGeneration(chat.id)} />
         </View>
       </View>
 

@@ -21,6 +21,7 @@ export default function Appearance() {
       <Toggle label="Показывать аватары" value={s.showAvatars} onChange={(v) => set({ showAvatars: v })} />
       <Toggle label="Разрешить HTML/CSS в сообщениях" hint="Всегда санитизируется: скрипты, обработчики событий, iframe и внешние запросы запрещены" value={s.allowHtml} onChange={(v) => set({ allowHtml: v })} />
       <Toggle label="Показывать мысли модели" hint="Размышления моделей с reasoning (DeepSeek R1, Claude, Gemini и др.) — свёрнутым блоком над ответом. Модели они обратно не отправляются." value={s.showThinking} onChange={(v) => set({ showThinking: v })} />
+      <Toggle label="Спрашивать перед удалением" hint="Подтверждение при удалении персонажей и чатов" value={s.confirmDelete} onChange={(v) => set({ confirmDelete: v })} />
       <H>Перевод</H>
       <Toggle label="Автоперевод через Google" hint={`Описание и приветствия импортированных персонажей и каталог Chub переводятся на язык телефона (${deviceLang().toUpperCase()}).`} value={s.autoTranslate} onChange={(v) => set({ autoTranslate: v })} />
       <Field label="Имя пользователя по умолчанию" value={s.userName} onChangeText={(v) => set({ userName: v })} />
