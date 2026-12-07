@@ -17,7 +17,6 @@ export default function Regex() {
   return (
     <Screen>
       <Stack.Screen options={{ title: 'Regex Scripts', headerRight: () => <IconBtn icon="add" onPress={() => { const r: RegexScript = { id: uid(), name: 'Новый скрипт', pattern: '', flags: 'g', replace: '', enabled: true, applyTo: { user: false, ai: true, display: true, prompt: false } }; st.upsert('regex', r); setOpen(r.id); }} /> }} />
-      <T size={12} color={c.sub}>Скрипты применяются по порядку. «Отображение» меняет только вид сообщения, «Промпт» — текст, отправляемый модели, без флагов отображения/промпта — меняет сохраняемый текст. В замене доступны $1, $2…</T>
       <Field label="Тестовая строка" value={test} onChangeText={setTest} multiline />
       {test ? <Card><T size={12} color={c.dim}>Результат (AI, отображение):</T><T selectable>{applyRegex(test, st.regex, 'display', false)}</T></Card> : null}
       {st.regex.map((r) => (

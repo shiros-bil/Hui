@@ -2,7 +2,7 @@
   "expo": {
     "name": "AI RP Studio",
     "slug": "ai-rp-studio",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -27,7 +27,13 @@
       "expo-router",
       "expo-sqlite",
       "expo-secure-store",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-navigation-bar",
+        {
+          "hidden": true
+        }
+      ]
     ],
     "scheme": "airpstudio",
     "backgroundColor": "#080808"

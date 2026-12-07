@@ -26,7 +26,7 @@ export default function Chats() {
         keyExtractor={(x) => x.ch.id}
         contentContainerStyle={{ padding: 16 }}
         ListHeaderComponent={<Field placeholder="Поиск по истории чатов" value={q} onChangeText={setQ} />}
-        ListEmptyComponent={<Empty icon="chatbubbles-outline" title={q ? 'Ничего не найдено' : 'Нет чатов'} text="Откройте персонажа и нажмите «Новый чат», или создайте групповой чат (иконка справа сверху)." />}
+        ListEmptyComponent={<Empty icon="chatbubbles-outline" title={q ? 'Ничего не найдено' : 'Нет чатов'} />}
         renderItem={({ item: { ch, hit }, index }) => {
           const ps = ch.characterIds.map((id) => chars.find((x) => x.id === id));
           const last = ch.messages[ch.messages.length - 1];
@@ -37,7 +37,6 @@ export default function Chats() {
                 <View style={{ flex: 1 }}>
                   <T bold numberOfLines={1}>{ch.characterIds.length > 1 ? '👥 ' : ''}{ch.branchOf ? '⑂ ' : ''}{ch.title}</T>
                   <T color={c.sub} size={13} numberOfLines={2}>{hit || (last ? `${last.name}: ${last.swipes[last.swipeIndex]?.text ?? ''}` : 'Пусто')}</T>
-                  <T color={c.dim} size={11}>{ch.messages.length} сообщ. · {new Date(ch.updatedAt).toLocaleString()}</T>
                 </View>
               </Row>
             </Card></FadeIn>

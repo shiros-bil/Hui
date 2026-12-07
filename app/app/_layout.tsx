@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { View, ActivityIndicator, Text, Pressable } from 'react-native';
+import { View, ActivityIndicator, Text, Pressable, Platform, AppState } from 'react-native';
+import * as NavigationBar from 'expo-navigation-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useStore } from '../src/state/store';
 import { useTheme } from '../src/ui/kit';
@@ -22,6 +23,14 @@ export default function Root() {
   const ready = useStore((s) => s.ready);
   const init = useStore((s) => s.init);
   useEffect(() => { init(); }, [init]);
+  // Hide Android's on-screen navigation buttons (swipe up from the bottom edge shows them temporarily).
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const hide = () => NavigationBar.setVisibilityAsync('hidden').catch(() => {});
+    hide();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') hide(); });
+    return () => sub.remove();
+  }, []);
   const { c, s } = useTheme();
   if (!ready) return <View style={{ flex: 1, backgroundColor: '#080808', justifyContent: 'center' }}><ActivityIndicator color="#fff" /></View>;
   return (

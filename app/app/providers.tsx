@@ -56,7 +56,6 @@ export default function Providers() {
           </FadeIn>
         );
       })}
-      {st.providers.length > 0 && <T size={12} color={c.dim}>Долгое нажатие — сделать провайдером по умолчанию.</T>}
 
       <H>Подключить</H>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
@@ -72,7 +71,6 @@ export default function Providers() {
           </FadeIn>
         ))}
       </View>
-      <T size={12} color={c.dim} style={{ marginTop: 12 }}>Провайдер и модель для конкретного чата меняются в настройках чата — история сохраняется.</T>
     </Screen>
   );
 }

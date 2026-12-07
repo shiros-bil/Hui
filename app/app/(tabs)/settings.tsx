@@ -30,9 +30,8 @@ export default function Settings() {
             <Row style={{ gap: 16 }}>
               <Avatar uri={persona.avatar} name={persona.name} size={76} />
               <View style={{ flex: 1 }}>
-                <T size={12} color={c.dim} style={{ letterSpacing: 1, textTransform: 'uppercase' }}>Ваша персона</T>
-                <T size={22} bold numberOfLines={1}>{persona.name}</T>
-                <T size={13} color={c.sub} numberOfLines={2}>{[persona.age && `${persona.age}`, persona.description || persona.personality].filter(Boolean).join(' · ') || 'Нажмите, чтобы описать себя для ролевой игры'}</T>
+                                <T size={22} bold numberOfLines={1}>{persona.name}</T>
+                <T size={13} color={c.sub} numberOfLines={2}>{[persona.age && `${persona.age}`, persona.description || persona.personality].filter(Boolean).join(' · ') || 'Персона'}</T>
               </View>
               <View style={{ alignItems: 'center' }}><Ionicons name="swap-horizontal" size={20} color={c.sub} /><T size={10} color={c.dim}>{st.personas.length}</T></View>
             </Row>
@@ -41,20 +40,16 @@ export default function Settings() {
       )}
 
       <FadeIn index={1}>
-        <H>ИИ-провайдер</H>
+        <H>Модель</H>
         <Dropdown
           value={activeProv}
           items={st.providers.map((p) => ({ value: p.id, label: p.name, sub: `${presetOf(p.kind).label} · ${p.model || 'модель не выбрана'}`, icon: PROVIDER_ICON(p.kind) }))}
           onChange={(v) => st.setSettings({ activeProviderId: v })}
           placeholder="Не подключено — нажмите «Управление»"
         />
-        <Row style={{ marginTop: -4, marginBottom: 4 }}>
-          <Pressable onPress={() => router.push('/providers')}><T size={13} color={c.sub}>Управление провайдерами →</T></Pressable>
-          {activeProv ? <Pressable onPress={() => router.push(`/provider/${activeProv}`)}><T size={13} color={c.sub}>  ·  Параметры и лимиты →</T></Pressable> : null}
-        </Row>
       </FadeIn>
 
-      <H>Настройки</H>
+      <View style={{ height: 8 }} />
       {ITEMS.map(([href, title, sub, icon], i) => (
         <FadeIn key={href} index={i + 2}>
           <Card onPress={() => router.push(href as any)}>
@@ -62,14 +57,13 @@ export default function Settings() {
               <View style={{ width: 36, height: 36, borderRadius: 11, backgroundColor: c.card2, alignItems: 'center', justifyContent: 'center' }}><Ionicons name={icon} size={19} color={c.text} /></View>
               <View style={{ flex: 1 }}>
                 <T bold>{title}{href === '/providers' ? ` (${st.providers.length})` : ''}</T>
-                <T color={c.sub} size={12} numberOfLines={1}>{sub}</T>
               </View>
               <Ionicons name="chevron-forward" size={18} color={c.dim} />
             </Row>
           </Card>
         </FadeIn>
       ))}
-      <T color={c.dim} size={12} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.2 · данные хранятся локально, ключи — в Secure Storage</T>
+      <T color={c.dim} size={11} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.3</T>
     </Screen>
   );
 }

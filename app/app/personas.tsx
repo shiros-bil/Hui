@@ -18,7 +18,6 @@ export default function Personas() {
   return (
     <Screen>
       <Stack.Screen options={{ title: 'Персоны', headerRight: () => <IconBtn icon="add" onPress={create} /> }} />
-      <T size={13} color={c.sub} style={{ marginBottom: 12 }}>Нажмите на персону, чтобы играть ей по умолчанию. Карандаш — редактировать. В каждом чате персону можно сменить отдельно.</T>
       {st.personas.map((p, i) => {
         const on = p.id === active;
         return (

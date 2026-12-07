@@ -13,17 +13,18 @@ export function chatShell(c: Theme, fontScale: number, bubbles: boolean, nonce: 
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;background:${c.bg};color:${c.text};font:${fs}px/1.55 -apple-system,Roboto,"Segoe UI",sans-serif;overflow-wrap:anywhere}
-#list{padding:12px 12px 24px}
-.m{display:flex;gap:10px;margin:0 0 14px;animation:in .18s ease-out}
+#list{padding:14px 16px 28px}
+.m{margin:0 0 22px;animation:in .25s cubic-bezier(.2,.8,.2,1)}
 @keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
-.m.user{flex-direction:row-reverse}
-.av{width:36px;height:36px;border-radius:12px;background:${c.card2};flex:0 0 36px;object-fit:cover;border:1px solid ${c.border};display:flex;align-items:center;justify-content:center;color:${c.sub};font-weight:600}
-.b{max-width:calc(100% - 46px);min-width:60px;${bubbles ? `background:${c.card};border:1px solid ${c.border};border-radius:16px;padding:10px 12px;` : 'padding:2px 0;flex:1;'}}
-.m.user .b{${bubbles ? `background:${c.card2};` : ''}}
-.n{font-size:.78em;color:${c.sub};margin-bottom:3px;display:flex;gap:6px;align-items:center}
+.m.user{display:flex;flex-direction:column;align-items:flex-end}
+.av{width:26px;height:26px;border-radius:9px;background:${c.card2};flex:0 0 26px;object-fit:cover;display:flex;align-items:center;justify-content:center;color:${c.sub};font-weight:600;font-size:.75em}
+.m.ai .b{${bubbles ? `background:${c.card};border-radius:18px;padding:12px 14px;` : ''}}
+.m.user .b{max-width:86%;background:${c.card2};border-radius:20px 20px 6px 20px;padding:9px 14px}
+.n{font-size:.8em;color:${c.sub};margin:0 0 8px;display:flex;gap:8px;align-items:center;font-weight:600;letter-spacing:.2px}
 .m.excluded{opacity:.4}
 .c p{margin:.35em 0}.c>:first-child{margin-top:0}.c>:last-child{margin-bottom:0}
-.c em{color:${c.sub}}
+.c em{color:${c.sub};font-style:italic}
+.c strong{font-weight:650}
 .c q,.c .q{color:${c.text}}
 .c a{color:${c.text};text-decoration:underline}
 .c img{max-width:100%;border-radius:10px}
@@ -38,9 +39,9 @@ html,body{margin:0;padding:0;background:${c.bg};color:${c.text};font:${fs}px/1.5
 .spoiler{background:${c.text};color:transparent;border-radius:4px;cursor:pointer;transition:.2s}
 .spoiler.open{background:${c.card2};color:${c.text}}
 .math.display{display:block;text-align:center;margin:.5em 0}
-.sw{display:flex;align-items:center;justify-content:space-between;margin-top:6px;color:${c.dim};font-size:.8em;user-select:none}
-.sw span{padding:4px 10px}
-.sw .a{font-size:1.4em;padding:0 12px;color:${c.sub}}
+.sw{display:inline-flex;align-items:center;gap:2px;margin-top:10px;color:${c.sub};font-size:.78em;user-select:none;border:1px solid ${c.border};border-radius:999px;padding:0 4px}
+.sw span{padding:3px 6px}
+.sw .a{font-size:1.25em;padding:0 8px;color:${c.text}}
 .cursor::after{content:"▍";animation:blink 1s infinite;color:${c.sub}}
 @keyframes blink{50%{opacity:0}}
 .pin{font-size:.85em}
@@ -59,11 +60,13 @@ ${customCss}
   }
   function node(m){
     var d=document.createElement('div');
-    d.className='m '+m.role+(m.excluded?' excluded':'');d.id='m-'+m.id;
+    d.className='m '+(m.role==='user'?'user':'ai')+(m.excluded?' excluded':'');d.id='m-'+m.id;
     var av=avatars[m.avatarKey];
     var avh=av?'<img class="av" src="'+esc(av)+'">':'<div class="av">'+esc((m.name||'?').slice(0,1).toUpperCase())+'</div>';
-    var sw=m.swipes>1||m.canSwipe?'<div class="sw"><span class="a" data-act="swl">‹</span><span>'+(m.si+1)+'/'+m.swipes+'</span><span class="a" data-act="swr">›</span></div>':'';
-    d.innerHTML=avh+'<div class="b"><div class="n">'+esc(m.name)+(m.pinned?' <span class="pin">📌</span>':'')+(m.excluded?' · скрыто из контекста':'')+'</div><div class="c'+(m.streaming?' cursor':'')+'">'+m.html+'</div>'+sw+'</div>';
+    var sw=(m.swipes>1||(m.canSwipe&&!m.streaming))&&m.role!=='user'?'<div class="sw"><span class="a" data-act="swl">‹</span><span>'+(m.si+1)+'/'+m.swipes+'</span><span class="a" data-act="swr">›</span></div>':'';
+    var flags=(m.pinned?' <span class="pin">📌</span>':'')+(m.excluded?' <span class="pin">⊘</span>':'');
+    if(m.role==='user') d.innerHTML='<div class="b"><div class="c">'+m.html+'</div></div>'+(flags?'<div class="n" style="margin:4px 4px 0">'+flags+'</div>':'');
+    else d.innerHTML='<div class="n">'+avh+'<span>'+esc(m.name)+'</span>'+flags+'</div><div class="b"><div class="c'+(m.streaming?' cursor':'')+'">'+m.html+'</div></div>'+sw;
     enhance(d);
     return d;
   }

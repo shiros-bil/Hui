@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Animated, Keyboard, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
 import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendUserMessage, setSwipe, stopGeneration, updateMessage, buildFor } from '../../src/state/engine';
 import { renderMarkdown } from '../../src/core/markdown';
@@ -32,6 +33,7 @@ export default function ChatScreen() {
   const [menu, setMenu] = useState<Message | null>(null);
   const [edit, setEdit] = useState<{ m: Message; text: string } | null>(null);
   const [, force] = useState(0);
+  const kb = useKeyboardHeight();
   const tick = useCallback(() => force((n) => n + 1), []);
 
   const shell = useMemo(() => chatShell(c, s.fontScale, s.bubbleStyle === 'bubbles', NONCE, ''), [c, s.fontScale, s.bubbleStyle]);
@@ -101,11 +103,11 @@ export default function ChatScreen() {
   const isLast = M && chat.messages[chat.messages.length - 1]?.id === M.id;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
       <Stack.Screen options={{ title: chat.title, headerTitle: () => (
         <View>
           <T bold numberOfLines={1} style={{ maxWidth: 200 }}>{chat.title}</T>
-          <T size={11} color={c.dim} numberOfLines={1}>{prov ? `${prov.name} · ${chat.model || prov.model}` : 'API не настроен'}{built ? ` · ~${built.totalTokens} ток.` : ''}</T>
+          <T size={11} color={c.dim} numberOfLines={1}>{prov ? (chat.model || prov.model) : 'API не настроен'}</T>
         </View>
       ), headerRight: () => <Row style={{ gap: 0 }}>
         <IconBtn icon="eye-outline" onPress={() => router.push(`/context/${chat.id}`)} />
@@ -127,21 +129,22 @@ export default function ChatScreen() {
         style={{ flex: 1, backgroundColor: c.bg }}
         onLoadStart={() => setReady(false)}
       />
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6, padding: 8, paddingBottom: 8 + (Platform.OS === 'ios' ? ins.bottom : 0), borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.bg }}>
-        {chat.characterIds.length > 1 && <IconBtn icon="people-outline" disabled={busy} onPress={() => {
-          const ps = chatParticipants(chat);
-          Alert.alert('Кто отвечает следующим?', ps.length > 3 ? 'Показаны первые 3 — или упомяните имя в сообщении.' : undefined, [...ps.slice(0, 3).map((p) => ({ text: p.name, onPress: () => run(generate(chat.id, { type: 'new', speakerId: p.id }, tick)) })), { text: 'Отмена', style: 'cancel' as const }]);
-        }} />}
-        <TextInput
-          value={text}
-          onChangeText={setText}
-          placeholder="Сообщение…"
-          placeholderTextColor={c.dim}
-          multiline
-          style={{ flex: 1, color: c.text, backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, maxHeight: 160, fontSize: 15 * s.fontScale }}
-        />
-        {busy ? <Btn icon="stop" onPress={() => stopGeneration(chat.id)} style={{ borderRadius: 18, paddingHorizontal: 12 }} />
-          : <Btn icon={text.trim() ? 'arrow-up' : 'play-forward'} onPress={send} style={{ borderRadius: 18, paddingHorizontal: 12 }} />}
+      <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: (kb > 0 ? kb : ins.bottom) + 8, backgroundColor: c.bg }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 24, paddingLeft: chat.characterIds.length > 1 ? 4 : 16, paddingRight: 5, paddingVertical: 5, gap: 4 }}>
+          {chat.characterIds.length > 1 && <IconBtn icon="people-outline" size={20} color={c.sub} disabled={busy} onPress={() => {
+            const ps = chatParticipants(chat);
+            Alert.alert('Кто ответит?', undefined, [...ps.slice(0, 3).map((p) => ({ text: p.name, onPress: () => run(generate(chat.id, { type: 'new', speakerId: p.id }, tick)) })), { text: 'Отмена', style: 'cancel' as const }]);
+          }} />}
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            placeholder="Сообщение"
+            placeholderTextColor={c.dim}
+            multiline
+            style={{ flex: 1, color: c.text, paddingTop: 9, paddingBottom: 9, maxHeight: 150, fontSize: 15 * s.fontScale }}
+          />
+          <SendButton busy={busy} hasText={!!text.trim()} onSend={send} onStop={() => stopGeneration(chat.id)} />
+        </View>
       </View>
 
       <Modal visible={!!M} transparent animationType="fade" onRequestClose={() => setMenu(null)}>
@@ -186,6 +189,46 @@ export default function ChatScreen() {
           </ScrollView>
         </View>
       </Modal>
-    </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+/** Keyboard height (Android edge-to-edge does not resize the window, so we pad manually). */
+function useKeyboardHeight() {
+  const [h, setH] = useState(0);
+  useEffect(() => {
+    const showEv = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEv = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const anim = (d?: number) => LayoutAnimation.configureNext({ duration: d && d > 0 ? d : 200, update: { type: Platform.OS === 'ios' ? 'keyboard' : 'easeInEaseOut' } });
+    const a = Keyboard.addListener(showEv, (e) => { anim(e.duration); setH(e.endCoordinates.height); });
+    const b = Keyboard.addListener(hideEv, (e) => { anim(e?.duration); setH(0); });
+    return () => { a.remove(); b.remove(); };
+  }, []);
+  return h;
+}
+
+function SendButton({ busy, hasText, onSend, onStop }: { busy: boolean; hasText: boolean; onSend: () => void; onStop: () => void }) {
+  const { c } = useTheme();
+  const sc = useRef(new Animated.Value(1)).current;
+  const spin = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.sequence([Animated.timing(sc, { toValue: 0.8, duration: 90, useNativeDriver: true }), Animated.spring(sc, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 10 })]).start();
+  }, [busy, hasText]); // eslint-disable-line
+  useEffect(() => {
+    if (!busy) { spin.stopAnimation(); spin.setValue(0); return; }
+    const loop = Animated.loop(Animated.timing(spin, { toValue: 1, duration: 1200, useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, [busy]); // eslint-disable-line
+  const active = busy || hasText;
+  return (
+    <Pressable onPress={busy ? onStop : onSend} hitSlop={6}>
+      <Animated.View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: active ? c.accent : c.card2, alignItems: 'center', justifyContent: 'center', transform: [{ scale: sc }] }}>
+        {busy ? <>
+          <Animated.View style={{ position: 'absolute', width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: c.onAccent, borderTopColor: 'transparent', opacity: 0.5, transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }} />
+          <Ionicons name="square" size={12} color={c.onAccent} />
+        </> : <Ionicons name={hasText ? 'paper-plane' : 'sparkles'} size={hasText ? 17 : 18} color={active ? c.onAccent : c.sub} style={hasText ? { marginLeft: -2, marginTop: 1 } : undefined} />}
+      </Animated.View>
+    </Pressable>
   );
 }

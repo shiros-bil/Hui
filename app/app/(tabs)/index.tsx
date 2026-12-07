@@ -15,11 +15,11 @@ export default function Home() {
   return (
     <Screen>
       <T size={28} bold>AI RP Studio</T>
-      <T color={c.sub} style={{ marginTop: 4 }}>{chars.length} персонажей · {chats.length} чатов · {usage.filter((u) => u.ok).length} запросов</T>
+      
       {!providers.length && (
         <Card onPress={() => router.push('/providers')} style={{ marginTop: 16, borderColor: c.sub }}>
           <T bold>Подключите модель</T>
-          <T color={c.sub} size={13}>Добавьте API-ключ OpenAI, OpenRouter, Claude, Gemini, OpenCode Go или свой OpenAI-совместимый сервер.</T>
+          
         </Card>
       )}
       <Row style={{ marginTop: 16, flexWrap: 'wrap' }}>
@@ -43,7 +43,7 @@ export default function Home() {
             </Row>
           </Card></FadeIn>
         );
-      }) : <Empty icon="chatbubbles-outline" title="Чатов пока нет" text="Создайте или импортируйте персонажа и начните ролевую игру." />}
+      }) : <Empty icon="chatbubbles-outline" title="Чатов пока нет" />}
       {favs.length > 0 && <>
         <H>Избранное</H>
         <Row style={{ flexWrap: 'wrap', gap: 14 }}>

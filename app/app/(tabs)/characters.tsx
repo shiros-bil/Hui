@@ -40,14 +40,14 @@ export default function Characters() {
         keyExtractor={(x) => x.id}
         contentContainerStyle={{ padding: 16 }}
         ListHeaderComponent={<>
-          <Field placeholder="Поиск по имени, описанию, тегам" value={q} onChangeText={setQ} />
+          <Field placeholder="Поиск" value={q} onChangeText={setQ} />
           <Row style={{ flexWrap: 'wrap', gap: 0 }}>
             <Chip label="★ Избранное" active={favOnly} onPress={() => setFavOnly(!favOnly)} />
             {folders.map((f) => <Chip key={f} label={`📁 ${f}`} active={folder === f} onPress={() => setFolder(folder === f ? null : f)} />)}
             {tags.map((t) => <Chip key={t} label={t} active={tag === t} onPress={() => setTag(tag === t ? null : t)} />)}
           </Row>
         </>}
-        ListEmptyComponent={<Empty icon="people-outline" title="Нет персонажей" text="Создайте нового, импортируйте PNG/JSON карточку (V1/V2/V3) или найдите в каталоге Chub." action={<Row><Btn title="Создать" icon="add" onPress={() => router.push('/character/new')} /><Btn kind="ghost" title="Импорт" icon="download-outline" onPress={importCharacterFile} /></Row>} />}
+        ListEmptyComponent={<Empty icon="people-outline" title="Нет персонажей" action={<Row><Btn title="Создать" icon="add" onPress={() => router.push('/character/new')} /><Btn kind="ghost" title="Импорт" icon="download-outline" onPress={importCharacterFile} /></Row>} />}
         renderItem={({ item, index }) => (
           <FadeIn index={index}><Card onPress={() => router.push(`/character/${item.id}`)}>
             <Row>

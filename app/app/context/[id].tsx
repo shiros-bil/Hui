@@ -20,7 +20,6 @@ export default function ContextInspector() {
       <Card>
         <T bold>~{b.totalTokens} токенов из {prov?.maxContext ?? '?'} (контекст)</T>
         <T size={13} color={c.sub}>Отвечает: {b.speaker.name} · сообщений: {b.messages.length} · отброшено из истории: {b.droppedMessages}</T>
-        <T size={12} color={c.dim}>Оценка токенов эвристическая (символов на токен задаётся в настройках).</T>
       </Card>
       <H>Активные записи лорбуков ({b.activated.length})</H>
       {b.activated.length ? b.activated.map((a) => (

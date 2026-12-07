@@ -36,7 +36,6 @@ export default function ChatSettings() {
       <Dropdown label="Провайдер" value={prov?.id} items={st.providers.map((p) => ({ value: p.id, label: p.name, sub: presetOf(p.kind).label, icon: PROVIDER_ICON(p.kind) }))} onChange={(v) => set({ providerId: v, model: undefined })} placeholder="Нет провайдеров" />
       {prov && <>
         <Dropdown label="Модель" searchable value={chat.model || prov.model} items={Array.from(new Set([prov.model, ...prov.models].filter(Boolean))).map((m) => ({ value: m, label: m, sub: m === prov.model ? 'по умолчанию у провайдера' : undefined }))} onChange={(m) => set({ model: m === prov.model ? undefined : m })} placeholder="Сначала загрузите модели в настройках провайдера" />
-        <T size={12} color={c.dim}>Смена провайдера или модели не затрагивает историю чата.</T>
       </>}
 
       <H>Пресет System Prompt</H>
@@ -64,7 +63,6 @@ export default function ChatSettings() {
       <Btn kind="ghost" icon="sparkles-outline" title="Суммаризировать сейчас" loading={sum} onPress={async () => { setSum(true); const e = await summarize(chat.id); setSum(false); if (e) Alert.alert('Ошибка', e); }} />
 
       <H right={<Btn small kind="ghost" title="Сбросить" onPress={() => set({ params: undefined })} />}>Advanced Generation Settings</H>
-      <T size={12} color={c.dim}>Переопределяют параметры провайдера только в этом чате. Неподдерживаемые провайдером параметры не отправляются.</T>
       <NumField label="Temperature" value={params.temperature} step={0.05} min={0} max={2} onChange={(v) => setP('temperature', v)} />
       <NumField label="Top P" value={params.topP} step={0.01} min={0} max={1} onChange={(v) => setP('topP', v)} />
       <NumField label="Top K (0 = выкл)" value={params.topK} step={1} min={0} max={500} onChange={(v) => setP('topK', v)} />
