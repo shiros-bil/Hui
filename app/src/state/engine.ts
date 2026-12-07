@@ -160,11 +160,15 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
       onUpdate?.();
     }
   };
+  let firstMs = 0; // time until the first visible word of the answer
   try {
     const messages = await resolveImages(built.messages);
     const res = await runChat(prov, key, {
       messages, params, model, stream: prov.stream, kind: 'chat', sessionId: chat.sessionId, signal: ctl.signal,
-      onToken: (_d, full) => write(prefix + full),
+      onToken: (_d, full) => {
+        if (!firstMs && stripThinking(full).trim()) firstMs = Date.now() - started;
+        write(prefix + full);
+      },
     }, appFetch);
     let text = prefix + res.text;
     // Regex scripts work on the visible answer only, so they can't cut into a <think> block.
@@ -175,7 +179,7 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
     write(text, true);
     const visibleEmpty = !stripThinking(text).trim();
     getState().setHeaders(prov.id, res.headers);
-    getState().addUsage({ at: Date.now(), providerId: prov.id, model, promptTokens: res.promptTokens ?? built.totalTokens, completionTokens: res.completionTokens ?? Math.ceil(res.text.length / s.settings.charsPerToken), cachedTokens: res.cachedTokens, ok: true, ms: Date.now() - started });
+    getState().addUsage({ at: Date.now(), providerId: prov.id, model, promptTokens: res.promptTokens ?? built.totalTokens, completionTokens: res.completionTokens ?? Math.ceil(res.text.length / s.settings.charsPerToken), cachedTokens: res.cachedTokens, ok: true, ms: Date.now() - started, firstMs: firstMs || undefined });
     maybeSummarize(chatId).catch(() => {});
     if (visibleEmpty) return `Модель потратила весь лимит ответа (Max tokens = ${params.maxTokens}) на размышления и не успела ответить${res.finishReason ? ` (finish_reason: ${res.finishReason})` : ''}. Увеличьте «Макс. токенов ответа» в параметрах провайдера или чата (например, до 4000), либо выберите модель без reasoning. Размышления показаны в сообщении.`;
     return null;

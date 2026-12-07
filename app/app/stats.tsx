@@ -13,12 +13,13 @@ const SPAN: Record<Period, number> = { day: 864e5, week: 7 * 864e5, month: 30 * 
 const fmt = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : String(n);
 const sec = (ms: number) => `${(ms / 1000).toFixed(ms >= 1e4 ? 0 : 1)} с`;
 
-interface Agg { n: number; ok: number; inp: number; out: number; cache: number; ms: number }
-const empty = (): Agg => ({ n: 0, ok: 0, inp: 0, out: 0, cache: 0, ms: 0 });
+interface Agg { n: number; ok: number; inp: number; out: number; cache: number; ms: number; fm: number; fn: number }
+const empty = (): Agg => ({ n: 0, ok: 0, inp: 0, out: 0, cache: 0, ms: 0, fm: 0, fn: 0 });
 function add(a: Agg, x: UsageRecord) {
   a.n++;
   if (!x.ok) return;
   a.ok++; a.inp += x.promptTokens; a.out += x.completionTokens; a.cache += x.cachedTokens ?? 0; a.ms += x.ms;
+  if (x.firstMs) { a.fm += x.firstMs; a.fn++; }
 }
 
 function Meter({ part, total, color }: { part: number; total: number; color: string }) {
@@ -96,7 +97,7 @@ export default function Stats() {
         <Row style={{ gap: 8, marginBottom: 10 }}>
           <Tile label="Запросы" value={String(total.n)} sub={`${total.ok} успешно`} />
           <Tile label="Ошибки" value={String(total.n - total.ok)} sub={total.n ? `${Math.round(((total.n - total.ok) / total.n) * 100)}%` : undefined} />
-          <Tile label="Ответ в среднем" value={total.ok ? sec(total.ms / total.ok) : '—'} />
+          <Tile label="Начало ответа" value={total.fn ? sec(total.fm / total.fn) : total.ok ? sec(total.ms / total.ok) : '—'} sub={total.fn && total.ok ? `целиком ${sec(total.ms / total.ok)}` : undefined} />
         </Row>
 
         <H>По провайдерам</H>
@@ -127,7 +128,7 @@ export default function Stats() {
                       <T size={12} color={c.sub}>{fmt(m.inp + m.out)}</T>
                     </Row>
                     <T size={12} color={c.sub}>
-                      {m.n} запр.{m.n - m.ok ? ` · ${m.n - m.ok} ошиб.` : ''} · ↑ {fmt(m.inp)} · ↓ {fmt(m.out)}{m.cache ? ` · кэш ${Math.round((m.cache / Math.max(1, m.inp)) * 100)}%` : ''}{m.ok ? ` · ${sec(m.ms / m.ok)}` : ''}
+                      {m.n} запр.{m.n - m.ok ? ` · ${m.n - m.ok} ошиб.` : ''} · ↑ {fmt(m.inp)} · ↓ {fmt(m.out)}{m.cache ? ` · кэш ${Math.round((m.cache / Math.max(1, m.inp)) * 100)}%` : ''}{m.fn ? ` · старт ${sec(m.fm / m.fn)}` : ''}{m.ok ? ` · всё ${sec(m.ms / m.ok)}` : ''}
                     </T>
                     <Meter part={m.inp + m.out} total={ptok} color={c.sub} />
                   </View>
@@ -157,7 +158,7 @@ export default function Stats() {
                   <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: x.ok ? c.ok : c.danger }} />
                   <T size={12} color={c.dim} style={{ width: 44 }}>{new Date(x.at).toLocaleTimeString().slice(0, 5)}</T>
                   <T size={13} numberOfLines={1} style={{ flex: 1 }}>{x.model}</T>
-                  <T size={12} color={c.sub}>{x.ok ? `${fmt(x.promptTokens)} → ${fmt(x.completionTokens)} · ${sec(x.ms)}` : 'ошибка'}</T>
+                  <T size={12} color={c.sub}>{x.ok ? `${fmt(x.promptTokens)} → ${fmt(x.completionTokens)} · ${x.firstMs ? `${sec(x.firstMs)} / ` : ''}${sec(x.ms)}` : 'ошибка'}</T>
                 </Row>
               ))}
             </Card>

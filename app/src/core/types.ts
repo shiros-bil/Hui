@@ -215,7 +215,8 @@ export interface UsageRecord {
   cachedTokens?: number;
   ok: boolean;
   error?: string;
-  ms: number;
+  ms: number; // whole request, until the last token
+  firstMs?: number; // until the first visible word (streaming)
 }
 
 export interface AppSettings {
