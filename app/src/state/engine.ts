@@ -76,7 +76,7 @@ export function buildFor(chat: Chat, opts: { speaker?: Character; continueText?:
   const out = buildPrompt({
     chat, characters: chars, speaker, persona, userName: s.settings.userName, preset, lorebooks: s.lorebooks, regex: s.regex,
     maxContext: prov?.maxContext ?? 8192, maxResponse: params.maxTokens, charsPerToken: s.settings.charsPerToken,
-    continueText: opts.continueText, upToIndex: opts.upToIndex, cacheFriendly: s.settings.promptCache,
+    continueText: opts.continueText, upToIndex: opts.upToIndex, cacheFriendly: s.settings.promptCache, allowHtml: s.settings.allowHtml,
   });
   return { ...out, speaker };
 }

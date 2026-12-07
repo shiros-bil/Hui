@@ -18,6 +18,16 @@ const ext = {
     },
     renderer(tok: any) { return `<span class="spoiler">${escapeHtml(tok.text)}</span>`; },
   }, {
+    // Colored text: /blue/text/blue/ — the closing tag must repeat the color, so normal slashes are safe.
+    name: 'color', level: 'inline',
+    start(src: string) { const m = /\/(red|blue|green|yellow|purple)\//i.exec(src); return m ? m.index : -1; },
+    tokenizer(this: any, src: string) {
+      const m = /^\/(red|blue|green|yellow|purple)\/([\s\S]+?)\/\1\//i.exec(src);
+      if (!m || /\n\s*\n/.test(m[2])) return undefined;
+      return { type: 'color', raw: m[0], color: m[1].toLowerCase(), tokens: this.lexer.inlineTokens(m[2]) };
+    },
+    renderer(this: any, tok: any) { return `<span class="clr clr-${tok.color}">${this.parser.parseInline(tok.tokens)}</span>`; },
+  }, {
     name: 'math', level: 'inline',
     start(src: string) { return src.indexOf('$'); },
     tokenizer(src: string) {

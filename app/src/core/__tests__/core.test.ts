@@ -249,7 +249,9 @@ test('prompt cache: request prefix is byte-identical between turns (lore + memor
     const same = sameUntil(a, b);
     // System prefix must always be identical; dynamic lore/memory never appear before history.
     assert.ok(same >= histStartPrev, `turn ${t}: system prefix changed`);
-    assert.ok(!cur.messages.slice(0, cur.sections.findIndex((s) => s.block.startsWith('История'))).some((m) => /Dragons are real|summary/.test(m.content)));
+    // messages[0] is the hidden formatting guide; sections start at messages[1].
+    assert.ok(!cur.messages.slice(1, 1 + cur.sections.findIndex((s) => s.block.startsWith('История'))).some((m) => /Dragons are real|summary \d/.test(m.content)));
+    assert.ok(cur.messages[0].content.startsWith('FORMATTING GUIDE') && !cur.sections.some((s) => s.content.startsWith('FORMATTING GUIDE')));
     assert.ok(cur.messages[0].content.length > 0 && cur.messages.some((m) => m.content.includes('World: Eyra')));
     turns++;
     if (same >= a.length - 4) hits++; // whole previous history reused
@@ -338,4 +340,12 @@ test('attachments: text inline, photos as image parts per format', async () => {
   assert.equal(a.messages.at(-1).content.find((b: any) => b.type === 'image').source.data, 'QUJD');
   const g = buildGeminiBody(cfg, req) as any;
   assert.equal(g.contents.at(-1).parts[1].inline_data.data, 'QUJD');
+});
+
+test('colored text markup', async () => {
+  const { renderMarkdown } = await import('../markdown');
+  assert.equal(renderMarkdown('/blue/hi **there**/blue/').trim(), '<p><span class="clr clr-blue">hi <strong>there</strong></span></p>');
+  assert.ok(!renderMarkdown('and/or red/blue/green').includes('clr'));
+  assert.ok(!renderMarkdown('/red/text/blue/').includes('clr'));
+  assert.ok(renderMarkdown('/PURPLE/x/purple/', false).includes('clr-purple'));
 });

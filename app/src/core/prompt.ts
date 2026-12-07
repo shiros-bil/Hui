@@ -16,6 +16,44 @@ export const BLOCK_LABELS: Record<PromptBlock, string> = {
 /** The pre-1.7 default main prompt: presets still using it word for word get the new one. */
 export const OLD_DEFAULT_MAIN = "Write {{char}}'s next reply in a fictional roleplay chat between {{char}} and {{user}}. Stay in character, be vivid and proactive, describe actions, senses and emotions. Never write {{user}}'s actions or dialogue.";
 
+/**
+ * Built-in formatting guide, always sent first and never shown in the prompt editor or the context inspector.
+ * It only explains what the chat renderer supports; story and character rules live in the user's presets.
+ */
+export function hiddenSystemPrompt(allowHtml: boolean): string {
+  return [
+    'FORMATTING GUIDE — how your replies are displayed in this chat app.',
+    'Replies are rendered as Markdown (CommonMark + GFM). Use formatting naturally to make roleplay vivid and readable; do not overuse it and never explain the syntax.',
+    '',
+    'Roleplay basics:',
+    '- *single asterisks* → italic: actions, gestures, narration, descriptions.',
+    '- "quotes" → spoken dialogue (plain text, keep it outside the asterisks).',
+    '- **double asterisks** → bold: strong emphasis, shouting, important words.',
+    '- ***triple asterisks*** → bold italic: intense emphasis.',
+    '- ~~strikethrough~~ → crossed-out or self-corrected words.',
+    '- > quote line → inner thoughts, letters, notes, messages, signs, telepathy.',
+    '- ||spoiler|| → hidden text the reader taps to reveal (secrets, surprises).',
+    '- A line with only --- → scene or time break.',
+    '',
+    'Colored text — wrap text as /color/text/color/ (the closing tag repeats the same color name). Available colors: red, blue, green, yellow, purple.',
+    'Example: /purple/"You can\'t escape me,"/purple/ she whispered. Colors can wrap other formatting: /red/**DANGER**/red/.',
+    'Use colors at your own discretion: for a character\'s signature voice, magic, system messages, warnings, emotions, glowing objects and so on. Keep them occasional so they stand out.',
+    '',
+    'Structured content (when the scene calls for it — status screens, inventories, stats, menus, notes):',
+    '- Lists with "- " or "1. ", task lists "- [ ] / - [x]".',
+    '- Tables with | col | col | rows.',
+    '- `inline code` and ```fenced code blocks``` (with a language name for highlighting).',
+    '- Headings (#, ##, ###) only for titles of screens/documents, not in normal prose.',
+    '- Math: $inline$ and $$block$$ LaTeX.',
+    '- Links: [text](https://…).',
+    allowHtml
+      ? '- Inline HTML/CSS is allowed for special visuals: <span style="…">, <div style="…"> boxes, <details><summary>…</summary>…</details> collapsibles, <kbd>, <mark>, <sub>, <sup>, <ruby>. Scripts, iframes, forms and external resources are stripped.'
+      : '- HTML is disabled in this chat: use Markdown only.',
+    '',
+    'Write the reply itself only — no meta commentary about formatting.',
+  ].join('\n');
+}
+
 export function defaultPreset(): PromptPreset {
   return {
     id: uid(), name: 'Roleplay (по умолчанию)',
@@ -48,6 +86,7 @@ export interface BuildInput {
   cacheFriendly?: boolean;
   trimStep?: number; // messages dropped at once when the context overflows (cache mode)
   upToIndex?: number; // build context only from messages before this index (regenerate)
+  allowHtml?: boolean; // for the hidden formatting guide
 }
 
 export interface Section { block: string; role: ChatMsg['role']; content: string; tokens: number; imageRefs?: ChatMsg['imageRefs'] }
@@ -167,7 +206,8 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
   }
   for (const b of post) if (blocks[b]) postSections.push({ block: BLOCK_LABELS[b], role: 'system', content: blocks[b]!, tokens: estimateTokens(blocks[b]!, inp.charsPerToken) });
 
-  const fixed = sections.reduce((s, x) => s + x.tokens, 0) + postSections.reduce((s, x) => s + x.tokens, 0);
+  const hidden = hiddenSystemPrompt(inp.allowHtml !== false);
+  const fixed = sections.reduce((s, x) => s + x.tokens, 0) + postSections.reduce((s, x) => s + x.tokens, 0) + estimateTokens(hidden, inp.charsPerToken);
   let budget = Math.max(256, inp.maxContext - inp.maxResponse - fixed);
   const depthLimit = chat.contextDepth > 0 ? chat.contextDepth : Infinity;
   // Find the oldest message that still fits (newest first), then drop everything older except pinned.
@@ -206,9 +246,11 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
   for (const s of postSections) sections.push(s);
   if (inp.continueText !== undefined) push('Продолжение', 'assistant', inp.continueText);
 
-  const messages: ChatMsg[] = sections.map((s) => ({ role: s.role, content: s.content, ...(s.imageRefs ? { imageRefs: s.imageRefs } : {}) }));
+  // The formatting guide goes first (constant → keeps the cached prefix stable) and is not part of `sections`,
+  // so the Context Inspector never shows it.
+  const messages: ChatMsg[] = [{ role: 'system', content: hidden }, ...sections.map((s) => ({ role: s.role, content: s.content, ...(s.imageRefs ? { imageRefs: s.imageRefs } : {}) }))];
   if (inp.characters.length > 1 && inp.continueText === undefined) messages.push({ role: 'system', content: `Write the next reply as ${speaker.name} only.` });
-  return { messages, sections, activated, totalTokens: sections.reduce((s, x) => s + x.tokens, 0), droppedMessages: dropped };
+  return { messages, sections, activated, totalTokens: sections.reduce((s, x) => s + x.tokens, 0) + estimateTokens(hidden, inp.charsPerToken), droppedMessages: dropped };
 }
 
 /** Group RP: choose next speaker — the character mentioned last in the user's message, else round-robin. */

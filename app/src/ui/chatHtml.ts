@@ -3,6 +3,15 @@
 // of the app: it only receives rendered HTML and posts back {type, id} UI events.
 import type { Theme } from './kit';
 
+/** Palette for /color/…/color/ text, tuned per theme for contrast. */
+function clrCss(c: { bg: string }) {
+  const dark = parseInt(c.bg.replace('#', '').slice(0, 2), 16) < 0x80;
+  const p = dark
+    ? { red: '#FF6B6B', blue: '#5AA9FF', green: '#5EE08A', yellow: '#FFD75E', purple: '#C08BFF' }
+    : { red: '#D32F2F', blue: '#1565C0', green: '#2E7D32', yellow: '#B26A00', purple: '#7B1FA2' };
+  return Object.entries(p).map(([k, v]) => `.clr-${k}{color:${v}}`).join('\n') + '\n.clr *{color:inherit}';
+}
+
 export function chatShell(c: Theme, fontScale: number, bubbles: boolean, nonce: string, customCss: string) {
   const fs = Math.round(15 * fontScale);
   return `<!doctype html><html><head><meta charset="utf-8">
@@ -32,6 +41,7 @@ html,body{margin:0;padding:0;background:${c.bg};color:${c.text};font:${fs}px/1.5
 .c code{font-family:ui-monospace,Menlo,monospace;font-size:.9em;background:${c.card2};padding:1px 4px;border-radius:5px}
 .c pre code{background:none;padding:0}
 .c blockquote{margin:.4em 0;padding:.1em .8em;border-left:3px solid ${c.dim};color:${c.sub}}
+${clrCss(c)}
 .atts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin:0 0 6px}
 .atts img{max-width:180px;max-height:220px;border-radius:14px;object-fit:cover;border:1px solid ${c.border}}
 .atts .af{background:${c.card2};border:1px solid ${c.border};border-radius:12px;padding:7px 11px;font-size:.85em;color:${c.sub}}
