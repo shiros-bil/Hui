@@ -5,8 +5,15 @@ import type { FetchFn } from './providers';
 const ENDPOINT = 'https://translate.googleapis.com/translate_a/single?client=gtx&dt=t';
 
 /** Two-letter language of the phone (e.g. 'ru', 'en', 'uk'), from the JS engine's locale. */
+// Hermes' Intl often reports en-US regardless of the phone, so the OS language comes from expo-localization.
+let langCache: string | null = null;
 export function deviceLang(): string {
-  try { return (Intl.DateTimeFormat().resolvedOptions().locale || 'ru').split(/[-_]/)[0].toLowerCase() || 'ru'; } catch { return 'ru'; }
+  if (langCache) return langCache;
+  let l = '';
+  try { l = require('expo-localization').getLocales?.()[0]?.languageCode ?? ''; } catch { /* not in tests */ }
+  if (!l) l = 'ru';
+  langCache = l.toLowerCase();
+  return langCache;
 }
 
 /** Cheap check whether text is probably already in `lang` (only reliable for Cyrillic vs Latin scripts). */
