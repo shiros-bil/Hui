@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import type { AppSettings, Character, Chat, Lorebook, Persona, PromptPreset, ProviderConfig, RegexScript, UsageRecord } from '../core/types';
 import { loadAll, put, remove, clearColl } from '../core/db';
-import { defaultPreset } from '../core/prompt';
+import { defaultPreset, OLD_DEFAULT_MAIN } from '../core/prompt';
 import { sessionId, uid } from '../core/util';
 
 /** Built-in regex scripts installed on first launch (user can edit/delete them). */
@@ -46,6 +46,15 @@ export const useStore = create<State>((set, get) => ({
     const settings = { ...DEFAULT_SETTINGS, ...(loadAll<AppSettings>('settings')[0] ?? {}) };
     let presets = loadAll<PromptPreset>('presets');
     if (!presets.length) { const p = defaultPreset(); put('presets', p.id, p); presets = [p]; }
+    // Upgrade untouched defaults: old short main prompt, and the old 600-token reply limit (too small for reasoning models).
+    presets = presets.map((p) => {
+      if (p.main !== OLD_DEFAULT_MAIN) return p;
+      const n = { ...p, main: defaultPreset().main }; put('presets', n.id, n); return n;
+    });
+    const providersRaw = loadAll<ProviderConfig>('providers').map((p) => {
+      if (p.params?.maxTokens !== 600) return p;
+      const n = { ...p, params: { ...p.params, maxTokens: 2048 } }; put('providers', n.id, n); return n;
+    });
     let personas = loadAll<Persona>('personas');
     if (!personas.length) {
       const p: Persona = { id: uid(), name: 'User', description: '', appearance: '', personality: '', biography: '', age: '', speakingStyle: '', extra: '', isDefault: true };
@@ -67,7 +76,7 @@ export const useStore = create<State>((set, get) => ({
     set({
       ready: true, settings, presets, personas, chats,
       characters: loadAll<Character>('characters').sort((a, b) => b.updatedAt - a.updatedAt),
-      lorebooks: loadAll<Lorebook>('lorebooks'), providers: loadAll<ProviderConfig>('providers'),
+      lorebooks: loadAll<Lorebook>('lorebooks'), providers: providersRaw,
       regex, usage: loadAll<UsageRecord & { id: string }>('usage').sort((a, b) => b.at - a.at).slice(0, 500),
     });
   },

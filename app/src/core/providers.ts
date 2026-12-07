@@ -47,7 +47,7 @@ export const PRESETS: ProviderPreset[] = [
 
 export const presetOf = (k: ProviderKind) => PRESETS.find((p) => p.kind === k) ?? PRESETS[PRESETS.length - 1];
 
-export const DEFAULT_PARAMS: SamplingParams = { temperature: 0.9, topP: 0.95, topK: 0, maxTokens: 600, frequencyPenalty: 0, presencePenalty: 0, repetitionPenalty: 1, stop: [] };
+export const DEFAULT_PARAMS: SamplingParams = { temperature: 0.9, topP: 0.95, topK: 0, maxTokens: 2048, frequencyPenalty: 0, presencePenalty: 0, repetitionPenalty: 1, stop: [] };
 
 export function newProvider(kind: ProviderKind): ProviderConfig {
   const p = presetOf(kind);

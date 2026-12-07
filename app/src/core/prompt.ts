@@ -13,10 +13,13 @@ export const BLOCK_LABELS: Record<PromptBlock, string> = {
   chatInstructions: 'Chat Instructions', history: 'История чата', jailbreak: 'Jailbreak / Post-History',
 };
 
+/** The pre-1.7 default main prompt: presets still using it word for word get the new one. */
+export const OLD_DEFAULT_MAIN = "Write {{char}}'s next reply in a fictional roleplay chat between {{char}} and {{user}}. Stay in character, be vivid and proactive, describe actions, senses and emotions. Never write {{user}}'s actions or dialogue.";
+
 export function defaultPreset(): PromptPreset {
   return {
     id: uid(), name: 'Roleplay (по умолчанию)',
-    main: "Write {{char}}'s next reply in a fictional roleplay chat between {{char}} and {{user}}. Stay in character, be vivid and proactive, describe actions, senses and emotions. Never write {{user}}'s actions or dialogue.",
+    main: "You are {{char}} in an ongoing fictional roleplay with {{user}}. Write {{char}}'s next reply.\n- Continue the scene directly from the last message. Stay consistent with everything established so far: {{char}}'s description, the scenario and the whole chat, including {{char}}'s opening message.\n- Stay in character: keep {{char}}'s personality, voice, knowledge and goals. React to what {{user}} just said and did, then move the story forward with {{char}}'s own actions, decisions and dialogue.\n- Be vivid: describe actions, body language, surroundings, senses and emotions. Vary wording; never repeat the greeting or earlier phrases.\n- Never write {{user}}'s actions, thoughts or dialogue.\n- Reply in the same language {{user}} writes in.",
     jailbreak: '', characterInstructions: '{{char}} speaks in this style: {{speaking_style}}',
     authorsNote: '', authorsNoteDepth: 4, chatInstructions: '',
     formatting: 'Use *asterisks* for actions and "quotes" for speech. Markdown is allowed.',
