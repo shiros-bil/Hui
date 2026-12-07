@@ -5,7 +5,11 @@ import { safeJson, sessionId, uid } from './util';
 
 export const APP_USER_AGENT = 'ai-rp-studio/1.0';
 
-export interface ChatMsg { role: 'system' | 'user' | 'assistant'; content: string; name?: string }
+export interface ChatMsg {
+  role: 'system' | 'user' | 'assistant'; content: string; name?: string;
+  imageRefs?: import('./types').Attachment[]; // photos to resolve before sending
+  images?: { mime: string; data: string }[]; // resolved base64 photos
+}
 
 export type RequestKind = 'chat' | 'summary' | 'models' | 'test';
 
@@ -150,7 +154,7 @@ export function splitSystem(msgs: ChatMsg[]) {
   let i = 0;
   while (i < msgs.length && msgs[i].role === 'system') i++;
   const system = msgs.slice(0, i).map((m) => m.content).join('\n\n');
-  const rest = msgs.slice(i).map((m) => (m.role === 'system' ? { role: 'user' as const, content: `[System note: ${m.content}]` } : m as { role: 'user' | 'assistant'; content: string }));
+  const rest = msgs.slice(i).map((m) => (m.role === 'system' ? { role: 'user' as const, content: `[System note: ${m.content}]` } as ChatMsg & { role: 'user' } : m as ChatMsg & { role: 'user' | 'assistant' }));
   return { system, rest };
 }
 
@@ -160,7 +164,11 @@ const cachedFromUsage = (u: any): number | undefined =>
 /** OpenRouter → Claude models: explicit cache_control breakpoints (system + last stable message). */
 function openRouterCacheMarks(cfg: ProviderConfig, model: string, messages: any[]) {
   if (cfg.kind !== 'openrouter' || !/^anthropic\//i.test(model)) return messages;
-  const mark = (m: any) => ({ ...m, content: [{ type: 'text', text: m.content, cache_control: { type: 'ephemeral' } }] });
+  const mark = (m: any) => {
+    const arr = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : [...m.content];
+    arr[arr.length - 1] = { ...arr[arr.length - 1], cache_control: { type: 'ephemeral' } };
+    return { ...m, content: arr };
+  };
   const out = [...messages];
   let lastSys = -1;
   for (let i = 0; i < out.length && out[i].role === 'system'; i++) lastSys = i;
@@ -174,7 +182,9 @@ function openRouterCacheMarks(cfg: ProviderConfig, model: string, messages: any[
 export function buildOpenAIBody(cfg: ProviderConfig, req: ChatRequest) {
   const caps = presetOf(cfg.kind).caps;
   const p = req.params;
-  const body: any = { model: req.model, messages: openRouterCacheMarks(cfg, req.model, req.messages.map(({ role, content }) => ({ role, content }))), stream: req.stream, max_tokens: p.maxTokens, temperature: p.temperature, top_p: p.topP };
+  const body: any = { model: req.model, messages: openRouterCacheMarks(cfg, req.model, req.messages.map(({ role, content, images }) => (images?.length
+    ? { role, content: [{ type: 'text', text: content }, ...images.map((im) => ({ type: 'image_url', image_url: { url: `data:${im.mime};base64,${im.data}` } }))] }
+    : { role, content }))), stream: req.stream, max_tokens: p.maxTokens, temperature: p.temperature, top_p: p.topP };
   if (caps.frequencyPenalty && p.frequencyPenalty) body.frequency_penalty = p.frequencyPenalty;
   if (caps.presencePenalty && p.presencePenalty) body.presence_penalty = p.presencePenalty;
   if (caps.topK && p.topK > 0) body.top_k = p.topK;
@@ -249,15 +259,22 @@ export function buildAnthropicBody(cfg: ProviderConfig, req: ChatRequest) {
   const msgs: { role: 'user' | 'assistant'; content: any }[] = [];
   for (const m of rest) {
     const last = msgs[msgs.length - 1];
-    if (last && last.role === m.role) last.content += '\n\n' + m.content; // API requires alternation
-    else msgs.push({ role: m.role, content: m.content });
+    const imgs = (m.images ?? []).map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } }));
+    const blocks = (c: any) => (typeof c === 'string' ? [{ type: 'text', text: c }] : c);
+    if (last && last.role === m.role) { // API requires alternation
+      if (imgs.length || typeof last.content !== 'string') last.content = [...blocks(last.content), { type: 'text', text: m.content }, ...imgs];
+      else last.content += '\n\n' + m.content;
+    } else msgs.push({ role: m.role, content: imgs.length ? [{ type: 'text', text: m.content }, ...imgs] : m.content });
   }
   if (!msgs.length || msgs[0].role !== 'user') msgs.unshift({ role: 'user', content: '[Start]' });
   // Prompt caching (Anthropic API only): breakpoint on the system prompt and on the last stable message.
   const useCache = cfg.kind === 'anthropic';
   if (useCache && msgs.length >= 3) {
     const i = msgs.length - 2;
-    msgs[i] = { ...msgs[i], content: [{ type: 'text', text: msgs[i].content, cache_control: { type: 'ephemeral' } }] };
+    const c = msgs[i].content;
+    const arr = typeof c === 'string' ? [{ type: 'text', text: c }] : [...c];
+    arr[arr.length - 1] = { ...arr[arr.length - 1], cache_control: { type: 'ephemeral' } };
+    msgs[i] = { ...msgs[i], content: arr };
   }
   const p = req.params;
   const body: any = { model: req.model, max_tokens: p.maxTokens, messages: msgs, stream: req.stream, temperature: Math.min(1, p.temperature) };
@@ -313,8 +330,9 @@ export function buildGeminiBody(cfg: ProviderConfig, req: ChatRequest) {
   for (const m of rest) {
     const role = m.role === 'assistant' ? 'model' : 'user';
     const last = contents[contents.length - 1];
-    if (last && last.role === role) last.parts[0].text += '\n\n' + m.content;
-    else contents.push({ role, parts: [{ text: m.content }] });
+    const imgs = (m.images ?? []).map((im) => ({ inline_data: { mime_type: im.mime, data: im.data } }));
+    if (last && last.role === role) { last.parts[0].text += '\n\n' + m.content; last.parts.push(...imgs); }
+    else contents.push({ role, parts: [{ text: m.content }, ...imgs] });
   }
   if (!contents.length) contents.push({ role: 'user', parts: [{ text: '[Start]' }] });
   const p = req.params;

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, Keyboard, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Animated, Image, Keyboard, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
@@ -11,7 +11,8 @@ import { renderMarkdown } from '../../src/core/markdown';
 import { applyRegex, formatThinking } from '../../src/core/prompt';
 import { chatShell } from '../../src/ui/chatHtml';
 import { Btn, IconBtn, Row, T, useTheme } from '../../src/ui/kit';
-import type { Message } from '../../src/core/types';
+import type { Attachment, Message } from '../../src/core/types';
+import { pickFiles, pickPhotos, takePhoto } from '../../src/state/attachments';
 
 // Typings of react-native-webview lag behind React 19 types; runtime API is unchanged.
 const WV = WebView as unknown as React.ComponentType<any>;
@@ -29,6 +30,9 @@ export default function ChatScreen() {
   const web = useRef<WebView>(null);
   const [ready, setReady] = useState(false);
   const [text, setText] = useState('');
+  const [atts, setAtts] = useState<Attachment[]>([]);
+  const [attBusy, setAttBusy] = useState(false);
+  const sentAtt = useRef(new Set<string>());
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<Message | null>(null);
   const [edit, setEdit] = useState<{ m: Message; text: string } | null>(null);
@@ -61,7 +65,9 @@ export default function ChatScreen() {
       const key = `${s.allowHtml ? 1 : 0}|${disp}`;
       let html = htmlCache.get(key);
       if (html === undefined) { html = renderMarkdown(disp, s.allowHtml); if (htmlCache.size > 2000) htmlCache.clear(); htmlCache.set(key, html); }
-      return { id: m.id, role: m.role, name: m.name, html, si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, avatarKey: m.role === 'user' ? 'user' : m.characterId };
+      let att: string | undefined;
+      if (m.attachments?.length && !sentAtt.current.has(m.id)) { sentAtt.current.add(m.id); att = attHtml(m.attachments); }
+      return { id: m.id, role: m.role, name: m.name, html, ...(att !== undefined ? { att } : {}), si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, avatarKey: m.role === 'user' ? 'user' : m.characterId };
     });
     web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)});true;`);
   }, [ready, chat, regex, s.allowHtml, s.showThinking]); // eslint-disable-line
@@ -80,11 +86,27 @@ export default function ChatScreen() {
   };
 
   const send = () => {
-    if (busy) return;
-    const t = text;
-    setText('');
-    run(sendUserMessage(chat.id, t, tick));
+    if (busy || attBusy) return;
+    const t = text, a = atts;
+    setText(''); setAtts([]);
+    run(sendUserMessage(chat.id, t, tick, a));
   };
+
+  const addAtts = async (fn: () => Promise<Attachment[] | { files: Attachment[]; skipped: string[] }>) => {
+    setAttBusy(true);
+    try {
+      const r = await fn();
+      const files = Array.isArray(r) ? r : r.files;
+      if (!Array.isArray(r) && r.skipped.length) Alert.alert('Не поддерживается', `Можно прикрепить фото и текстовые файлы (txt, md, json, код…).\n\nПропущено: ${r.skipped.join(', ')}`);
+      if (files.length) { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setAtts((p) => [...p, ...files].slice(0, 8)); }
+    } catch (e: any) { Alert.alert('Не удалось прикрепить', String(e?.message ?? e)); }
+    setAttBusy(false);
+  };
+  const attach = () => Alert.alert('Прикрепить', undefined, [
+    { text: 'Фото из галереи', onPress: () => addAtts(pickPhotos) },
+    { text: 'Камера', onPress: () => addAtts(takePhoto) },
+    { text: 'Файл', onPress: () => addAtts(pickFiles) },
+  ], { cancelable: true });
 
   const onMsg = (e: any) => {
     let d: any;
@@ -130,14 +152,32 @@ export default function ChatScreen() {
         setSupportMultipleWindows={false}
         onShouldStartLoadWithRequest={(r: { url: string }) => r.url === 'about:blank' || r.url.startsWith('data:')}
         style={{ flex: 1, backgroundColor: c.bg }}
-        onLoadStart={() => setReady(false)}
+        onLoadStart={() => { sentAtt.current.clear(); setReady(false); }}
       />
       <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: (kb > 0 ? kb : ins.bottom) + 8, backgroundColor: c.bg }}>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-end', backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 24, paddingLeft: chat.characterIds.length > 1 ? 4 : 16, paddingRight: 5, paddingVertical: 5, gap: 4 }}>
+        {atts.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 4, paddingBottom: 8 }}>
+            {atts.map((a) => (
+              <View key={a.id}>
+                {a.kind === 'image'
+                  ? <Image source={{ uri: a.thumb }} style={{ width: 64, height: 64, borderRadius: 14, backgroundColor: c.card2 }} />
+                  : <View style={{ height: 64, maxWidth: 150, borderRadius: 14, backgroundColor: c.card, borderColor: c.border, borderWidth: 1, paddingHorizontal: 10, justifyContent: 'center' }}>
+                      <Ionicons name="document-text-outline" size={18} color={c.sub} />
+                      <T size={11} numberOfLines={2} color={c.sub}>{a.name}</T>
+                    </View>}
+                <Pressable onPress={() => setAtts((p) => p.filter((x) => x.id !== a.id))} hitSlop={8} style={{ position: 'absolute', top: -6, right: -6, backgroundColor: c.accent, borderRadius: 10, width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="close" size={13} color={c.onAccent} />
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
+        )}
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 24, paddingLeft: 4, paddingRight: 5, paddingVertical: 5, gap: 4 }}>
           {chat.characterIds.length > 1 && <IconBtn icon="people-outline" size={20} color={c.sub} disabled={busy} onPress={() => {
             const ps = chatParticipants(chat);
             Alert.alert('Кто ответит?', undefined, [...ps.slice(0, 3).map((p) => ({ text: p.name, onPress: () => run(generate(chat.id, { type: 'new', speakerId: p.id }, tick)) })), { text: 'Отмена', style: 'cancel' as const }]);
           }} />}
+          <IconBtn icon={attBusy ? 'hourglass-outline' : 'attach'} size={22} color={c.sub} disabled={busy || attBusy} onPress={attach} />
           <TextInput
             value={text}
             onChangeText={setText}
@@ -146,7 +186,7 @@ export default function ChatScreen() {
             multiline
             style={{ flex: 1, color: c.text, paddingTop: 9, paddingBottom: 9, maxHeight: 150, fontSize: 15 * s.fontScale }}
           />
-          <SendButton busy={busy} hasText={!!text.trim()} onSend={send} onStop={() => stopGeneration(chat.id)} />
+          <SendButton busy={busy} hasText={!!text.trim() || atts.length > 0} onSend={send} onStop={() => stopGeneration(chat.id)} />
         </View>
       </View>
 
@@ -198,6 +238,14 @@ export default function ChatScreen() {
 
 /** Keyboard height (Android edge-to-edge does not resize the window, so we pad manually). */
 /** Keyboard overlap for the screen's root view: works whether or not Android resizes the window. */
+const escHtml = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
+/** Attachment strip shown above a user message in the chat view (thumbnails are small data URIs). */
+function attHtml(list: Attachment[]): string {
+  return list.map((a) => (a.kind === 'image' && a.thumb && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(a.thumb)
+    ? `<img src="${a.thumb}" alt="${escHtml(a.name)}">`
+    : `<div class="af">📄 ${escHtml(a.name)}</div>`)).join('');
+}
+
 function useKeyboardHeight(root: React.RefObject<any>) {
   const [h, setH] = useState(0);
   useEffect(() => {

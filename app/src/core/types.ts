@@ -137,6 +137,19 @@ export interface Swipe {
   createdAt: number;
 }
 
+export interface Attachment {
+  id: ID;
+  kind: 'image' | 'text';
+  name: string;
+  mime: string;
+  size: number;
+  uri?: string; // image: downscaled JPEG in the app's document folder
+  thumb?: string; // image: small data URI for the chat view
+  width?: number;
+  height?: number;
+  text?: string; // text file content
+}
+
 export interface Message {
   id: ID;
   role: 'user' | 'assistant' | 'system';
@@ -146,6 +159,7 @@ export interface Message {
   swipeIndex: number;
   pinned: boolean;
   excluded: boolean; // hidden from context
+  attachments?: Attachment[]; // user messages: photos / text files
   createdAt: number;
 }
 

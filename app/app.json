@@ -2,7 +2,7 @@
   "expo": {
     "name": "AI RP Studio",
     "slug": "ai-rp-studio",
-    "version": "1.7.1",
+    "version": "1.8.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -34,7 +34,15 @@
           "hidden": true
         }
       ],
-      "expo-localization"
+      "expo-localization",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Нужен доступ к фото, чтобы прикреплять их в чат.",
+          "cameraPermission": "Нужен доступ к камере, чтобы сфотографировать и прикрепить снимок в чат.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "scheme": "airpstudio",
     "backgroundColor": "#080808"

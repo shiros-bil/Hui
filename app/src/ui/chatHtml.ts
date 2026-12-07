@@ -32,6 +32,9 @@ html,body{margin:0;padding:0;background:${c.bg};color:${c.text};font:${fs}px/1.5
 .c code{font-family:ui-monospace,Menlo,monospace;font-size:.9em;background:${c.card2};padding:1px 4px;border-radius:5px}
 .c pre code{background:none;padding:0}
 .c blockquote{margin:.4em 0;padding:.1em .8em;border-left:3px solid ${c.dim};color:${c.sub}}
+.atts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin:0 0 6px}
+.atts img{max-width:180px;max-height:220px;border-radius:14px;object-fit:cover;border:1px solid ${c.border}}
+.atts .af{background:${c.card2};border:1px solid ${c.border};border-radius:12px;padding:7px 11px;font-size:.85em;color:${c.sub}}
 .c details.think{margin:0 0 .6em;border:1px solid ${c.border};border-radius:14px;padding:.35em .8em;color:${c.sub};font-size:.9em;background:${c.card2}}
 .c details.think>summary{cursor:pointer;font-weight:600;color:${c.dim};list-style:none}
 .c details.think>summary::before{content:"◆ ";font-size:.8em}
@@ -55,7 +58,7 @@ ${customCss}
 <script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/highlight.min.js"></script>
 <script nonce="${nonce}">
 (function(){
-  var list=document.getElementById('list'), avatars={}, cache={};
+  var list=document.getElementById('list'), avatars={}, cache={}, shapes={}, atts={};
   function post(o){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify(o));}
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]});}
   function enhance(el){
@@ -69,7 +72,9 @@ ${customCss}
     var avh=av?'<img class="av" src="'+esc(av)+'">':'<div class="av">'+esc((m.name||'?').slice(0,1).toUpperCase())+'</div>';
     var sw=(m.swipes>1||(m.canSwipe&&!m.streaming))&&m.role!=='user'?'<div class="sw"><span class="a" data-act="swl">‹</span><span>'+(m.si+1)+'/'+m.swipes+'</span><span class="a" data-act="swr">›</span></div>':'';
     var flags=(m.pinned?' <span class="pin">📌</span>':'')+(m.excluded?' <span class="pin">⊘</span>':'');
-    if(m.role==='user') d.innerHTML='<div class="b"><div class="c">'+m.html+'</div></div>'+(flags?'<div class="n" style="margin:4px 4px 0">'+flags+'</div>':'');
+    if(m.att!==undefined) atts[m.id]=m.att;
+    var ah=atts[m.id]?'<div class="atts">'+atts[m.id]+'</div>':'';
+    if(m.role==='user') d.innerHTML=ah+(m.html.trim()?'<div class="b"><div class="c">'+m.html+'</div></div>':'')+(flags?'<div class="n" style="margin:4px 4px 0">'+flags+'</div>':'');
     else d.innerHTML='<div class="n">'+avh+'<span>'+esc(m.name)+'</span>'+flags+'</div><div class="b"><div class="c'+(m.streaming?' cursor':'')+'">'+m.html+'</div></div>'+sw;
     enhance(d);
     return d;
@@ -81,9 +86,12 @@ ${customCss}
     msgs.forEach(function(m,i){
       ids[m.id]=1;
       var key=m.html+'|'+m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe;
+      var shape=m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.att!==undefined?'a':'');
       var ex=document.getElementById('m-'+m.id);
       if(ex&&cache[m.id]===key&&ex===list.children[i]) return;
-      cache[m.id]=key;
+      // Only the text changed (streaming): update it in place, no node swap → no flicker, avatar not reloaded.
+      if(ex&&ex===list.children[i]&&shapes[m.id]===shape){var cc=ex.querySelector('.c');if(cc){cc.innerHTML=m.html;cache[m.id]=key;if(!m.streaming)enhance(cc);return;}}
+      cache[m.id]=key;shapes[m.id]=shape;
       var n=node(m);
       if(ex) list.replaceChild(n,ex); else if(list.children[i]) list.insertBefore(n,list.children[i]); else list.appendChild(n);
     });

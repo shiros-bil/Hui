@@ -1,6 +1,8 @@
 // Chat Engine: generation, swipes, continue, stop, branches, summarization. Provider-agnostic.
 import { fetch as expoFetch } from 'expo/fetch';
-import type { Character, Chat, Message, ProviderConfig, SamplingParams } from '../core/types';
+import type { Attachment, Character, Chat, Message, ProviderConfig, SamplingParams } from '../core/types';
+import type { ChatMsg } from '../core/providers';
+import { imageBase64 } from './attachments';
 import { secrets } from '../core/db';
 import { buildPrompt, pickSpeaker, applyRegex, stripThinking, type BuildOutput } from '../core/prompt';
 import { DEFAULT_PARAMS, humanError, runChat, type FetchFn } from '../core/providers';
@@ -79,6 +81,23 @@ export function buildFor(chat: Chat, opts: { speaker?: Character; continueText?:
   return { ...out, speaker };
 }
 
+/** Photos are sent only for the last few messages that have them (cost); older ones stay as a text mention. */
+const IMAGE_MESSAGES = 4;
+async function resolveImages(msgs: ChatMsg[]): Promise<ChatMsg[]> {
+  const withImgs = msgs.map((m, i) => (m.imageRefs?.length ? i : -1)).filter((i) => i >= 0);
+  const send = new Set(withImgs.slice(-IMAGE_MESSAGES));
+  const out: ChatMsg[] = [];
+  for (let i = 0; i < msgs.length; i++) {
+    const { imageRefs, ...m } = msgs[i];
+    if (!imageRefs?.length) { out.push(m); continue; }
+    if (!send.has(i)) { out.push({ ...m, content: `${m.content}\n[фото: ${imageRefs.map((a) => a.name).join(', ')}]` }); continue; }
+    const images: { mime: string; data: string }[] = [];
+    for (const a of imageRefs) { const d = await imageBase64(a); if (d) images.push({ mime: a.mime, data: d }); }
+    out.push(images.length ? { ...m, images } : m);
+  }
+  return out;
+}
+
 type Mode = { type: 'new'; speakerId?: string } | { type: 'swipe'; messageId: string } | { type: 'continue'; messageId: string };
 
 /** Core generation. Streams into the target message's current swipe; persists on every chunk batch. */
@@ -142,8 +161,9 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
     }
   };
   try {
+    const messages = await resolveImages(built.messages);
     const res = await runChat(prov, key, {
-      messages: built.messages, params, model, stream: prov.stream, kind: 'chat', sessionId: chat.sessionId, signal: ctl.signal,
+      messages, params, model, stream: prov.stream, kind: 'chat', sessionId: chat.sessionId, signal: ctl.signal,
       onToken: (_d, full) => write(prefix + full),
     }, appFetch);
     let text = prefix + res.text;
@@ -178,14 +198,16 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
   }
 }
 
-export async function sendUserMessage(chatId: string, text: string, onUpdate?: () => void) {
+export async function sendUserMessage(chatId: string, text: string, onUpdate?: () => void, attachments: Attachment[] = []) {
   const s = getState();
   const chat = liveChat(chatId);
   if (!chat) return 'Чат не найден';
-  if (text.trim()) {
+  if (text.trim() || attachments.length) {
     const persona = s.personas.find((p) => p.id === chat.personaId) ?? s.personas[0];
     const t = applyRegex(text, s.regex, 'user', true);
-    saveChat({ ...chat, messages: [...chat.messages, msg('user', persona?.name || s.settings.userName, t)] });
+    const m = msg('user', persona?.name || s.settings.userName, t);
+    if (attachments.length) m.attachments = attachments;
+    saveChat({ ...chat, messages: [...chat.messages, m] });
     onUpdate?.();
   }
   return generate(chatId, { type: 'new' }, onUpdate);

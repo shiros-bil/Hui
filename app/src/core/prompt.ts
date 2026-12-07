@@ -50,7 +50,7 @@ export interface BuildInput {
   upToIndex?: number; // build context only from messages before this index (regenerate)
 }
 
-export interface Section { block: string; role: ChatMsg['role']; content: string; tokens: number }
+export interface Section { block: string; role: ChatMsg['role']; content: string; tokens: number; imageRefs?: ChatMsg['imageRefs'] }
 export interface BuildOutput { messages: ChatMsg[]; sections: Section[]; activated: ActivatedEntry[]; totalTokens: number; droppedMessages: number }
 
 /** Remove <think>/<thinking>/<reasoning> blocks (also an unclosed trailing one). */
@@ -141,8 +141,8 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
   const post = histIdx < 0 ? [] : order.slice(histIdx + 1);
 
   const sections: Section[] = [];
-  const push = (block: string, role: ChatMsg['role'], content: string) => {
-    if (content && content.trim()) sections.push({ block, role, content, tokens: estimateTokens(content, inp.charsPerToken) });
+  const push = (block: string, role: ChatMsg['role'], content: string, imageRefs?: ChatMsg['imageRefs']) => {
+    if (content && content.trim()) sections.push({ block, role, content, tokens: estimateTokens(content, inp.charsPerToken) + (imageRefs?.length ?? 0) * 800, ...(imageRefs ? { imageRefs } : {}) });
   };
   for (const b of pre) push(BLOCK_LABELS[b], 'system', blocks[b] ?? '');
 
@@ -152,7 +152,11 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
     // Model reasoning is never sent back: it wastes context and breaks prompt caching.
     let content = applyRegex(stripThinking(textOf(m)), inp.regex, 'prompt', isUser);
     if (inp.characters.length > 1 && !isUser && m.role === 'assistant') content = `${m.name}: ${content}`;
-    return { m, msg: { role: m.role, content, name: m.name } };
+    const atts = m.attachments ?? [];
+    for (const a of atts) if (a.kind === 'text') content += `\n\n[Файл «${a.name}»]\n\`\`\`\n${a.text ?? ''}\n\`\`\``;
+    const imgs = atts.filter((a) => a.kind === 'image');
+    if (imgs.length && !content.trim()) content = imgs.length > 1 ? `[${imgs.length} фото]` : '[фото]';
+    return { m, msg: { role: m.role, content, name: m.name, ...(imgs.length ? { imageRefs: imgs } : {}) } };
   });
   if (inp.continueText !== undefined && histMsgs.length && histMsgs[histMsgs.length - 1].m.role === 'assistant') histMsgs.pop();
 
@@ -198,11 +202,11 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
     const at = Math.max(0, histOut.length - inj.depth);
     histOut.splice(at, 0, { label: inj.label, msg: { role: 'system', content: inj.content } });
   }
-  for (const h of histOut) push(h.label, h.msg.role, h.msg.content);
+  for (const h of histOut) push(h.label, h.msg.role, h.msg.content, h.msg.imageRefs);
   for (const s of postSections) sections.push(s);
   if (inp.continueText !== undefined) push('Продолжение', 'assistant', inp.continueText);
 
-  const messages: ChatMsg[] = sections.map((s) => ({ role: s.role, content: s.content }));
+  const messages: ChatMsg[] = sections.map((s) => ({ role: s.role, content: s.content, ...(s.imageRefs ? { imageRefs: s.imageRefs } : {}) }));
   if (inp.characters.length > 1 && inp.continueText === undefined) messages.push({ role: 'system', content: `Write the next reply as ${speaker.name} only.` });
   return { messages, sections, activated, totalTokens: sections.reduce((s, x) => s + x.tokens, 0), droppedMessages: dropped };
 }

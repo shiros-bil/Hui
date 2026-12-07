@@ -318,3 +318,24 @@ test('stream: plain JSON body / empty answer become errors or text', async () =>
   await assert.rejects(runChat(cfg, 'k', req, mk('data: [DONE]\n\n') as any), /пустой ответ/);
   assert.equal((await runChat(cfg, 'k', req, mk('data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}\n\ndata: {"choices":[{"delta":{"content":"Yo"}}]}\n\ndata: [DONE]\n\n') as any)).text, '<think>hmm</think>\n\nYo');
 });
+
+test('attachments: text inline, photos as image parts per format', async () => {
+  const { buildPrompt, defaultPreset } = await import('../prompt');
+  const { buildOpenAIBody, buildAnthropicBody, buildGeminiBody, DEFAULT_PARAMS } = await import('../providers');
+  const ch: any = { id: 'c', name: 'A', description: 'd', personality: '', scenario: '', firstMessage: '', alternateGreetings: [], exampleMessages: '', speakingStyle: '', systemPrompt: '', postHistoryInstructions: '', tags: [] };
+  const m: any = { id: 'u', role: 'user', name: 'U', swipes: [{ text: 'look', createdAt: 0 }], swipeIndex: 0, pinned: false, excluded: false, createdAt: 0,
+    attachments: [{ id: 'i', kind: 'image', name: 'p.jpg', mime: 'image/jpeg', size: 1 }, { id: 't', kind: 'text', name: 'notes.txt', mime: 'text/plain', size: 3, text: 'HELLO_FILE' }] };
+  const chat: any = { id: 'x', characterIds: ['c'], lorebookIds: [], disabledLorebookIds: [], messages: [m], sessionId: 's', authorsNote: '', authorsNoteDepth: 4, chatInstructions: '', summary: '', memory: '', contextDepth: 0 };
+  const out = buildPrompt({ chat, characters: [ch], speaker: ch, userName: 'U', preset: defaultPreset(), lorebooks: [], regex: [], maxContext: 8000, maxResponse: 500, charsPerToken: 3.5 } as any);
+  const last = out.messages[out.messages.length - 1];
+  assert.ok(last.content.includes('HELLO_FILE') && last.imageRefs?.length === 1);
+  const msgs = out.messages.map(({ imageRefs, ...x }) => (imageRefs ? { ...x, images: [{ mime: 'image/jpeg', data: 'QUJD' }] } : x));
+  const req: any = { messages: msgs, params: DEFAULT_PARAMS, model: 'm', stream: false, kind: 'chat', sessionId: 's' };
+  const cfg: any = { kind: 'custom', params: DEFAULT_PARAMS, extraBody: '' };
+  const o = buildOpenAIBody(cfg, req) as any;
+  assert.equal(o.messages.at(-1).content[1].image_url.url, 'data:image/jpeg;base64,QUJD');
+  const a = buildAnthropicBody({ ...cfg, kind: 'anthropic' }, req) as any;
+  assert.equal(a.messages.at(-1).content.find((b: any) => b.type === 'image').source.data, 'QUJD');
+  const g = buildGeminiBody(cfg, req) as any;
+  assert.equal(g.contents.at(-1).parts[1].inline_data.data, 'QUJD');
+});
