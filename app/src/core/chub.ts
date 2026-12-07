@@ -1,5 +1,5 @@
-// Chub catalog. Chub has no formal public API docs; these are the public endpoints the chub.ai website and
-// SillyTavern's built-in Chub importer use. Every call has a fallback; on failure the UI offers manual file import.
+// Chub catalog. Endpoints: search (api.chub.ai/search), details (api.chub.ai/api/{characters|lorebooks}/{path}?full=true,
+// listed at api.chub.ai/docs), card PNG CDN (avatars.charhub.io). Same mechanisms SillyTavern / KoboldCpp importers use. Every call has a fallback; on failure the UI offers manual file import.
 import type { Character, Lorebook } from './types';
 import { characterFromPng, cardToCharacter } from './cards';
 import { importLorebook } from './lorebook';
@@ -49,34 +49,44 @@ export async function chubDetails(fullPath: string, kind: 'characters' | 'lorebo
 
 async function bytesOf(res: any): Promise<Uint8Array> { return new Uint8Array(await res.arrayBuffer()); }
 
-/** Import a character: PNG card from the avatar CDN (contains full V2 data + embedded lorebook), fallback to JSON definition. */
-export async function chubImportCharacter(node: ChubNode, f: FetchFn): Promise<Character> {
-  try {
-    const res = await f(`${CHUB_AVATARS}/${node.fullPath}/chara_card_v2.png`, { headers: { 'User-Agent': APP_USER_AGENT } });
-    if (res.ok) {
-      const c = characterFromPng(await bytesOf(res));
-      return { ...c, source: `chub:${node.fullPath}`, shortDescription: c.shortDescription || node.tagline };
-    }
-  } catch { /* fall through */ }
-  const n = await chubDetails(node.fullPath, 'characters', f);
+function defToCharacter(n: any, node: ChubNode): Character {
   const d = n?.definition ?? {};
-  const c = cardToCharacter({
-    name: d.name ?? node.name, description: d.personality ?? d.description ?? '', personality: d.tavern_personality ?? '', scenario: d.scenario ?? '',
+  return cardToCharacter({
+    name: d.name ?? n?.name ?? node.name, description: d.personality ?? d.description ?? '', personality: d.tavern_personality ?? '', scenario: d.scenario ?? '',
     first_mes: d.first_message ?? '', mes_example: d.example_dialogs ?? '', system_prompt: d.system_prompt ?? '', post_history_instructions: d.post_history_instructions ?? '',
     alternate_greetings: d.alternate_greetings ?? [], creator_notes: n?.description ?? '', tags: n?.topics ?? node.topics, character_book: d.embedded_lorebook,
-    creator: String(node.fullPath).split('/')[0], tagline: node.tagline,
-  }, node.avatar);
-  return { ...c, source: `chub:${node.fullPath}` };
+    creator: String(node.fullPath).split('/')[0], tagline: n?.tagline ?? node.tagline, character_version: d.character_version ?? '',
+  }, n?.max_res_url ?? n?.avatar_url ?? node.avatar);
 }
 
+/**
+ * Import a character. Primary: GET api.chub.ai/api/characters/{fullPath}?full=true — current definition
+ * (SillyTavern switched to it because card PNGs can carry stale metadata; the old POST /api/characters/download was removed).
+ * Fallback: the card PNG from the avatar CDN.
+ */
+export async function chubImportCharacter(node: ChubNode, f: FetchFn): Promise<Character> {
+  let firstErr: unknown;
+  try {
+    const n = await chubDetails(node.fullPath, 'characters', f);
+    if (n?.definition) return { ...defToCharacter(n, node), source: `chub:${node.fullPath}` };
+  } catch (e) { firstErr = e; }
+  const res = await f(`${CHUB_AVATARS}/${node.fullPath}/chara_card_v2.png`, { headers: { 'User-Agent': APP_USER_AGENT } });
+  if (!res.ok) throw new Error(`Не удалось получить карточку (API: ${String((firstErr as any)?.message ?? 'нет данных')}; PNG: HTTP ${res.status})`);
+  const c = characterFromPng(await bytesOf(res));
+  return { ...c, source: `chub:${node.fullPath}`, shortDescription: c.shortDescription || node.tagline };
+}
+
+/** Lorebook: details API first (definition.embedded_lorebook), then the legacy download endpoint. */
 export async function chubImportLorebook(node: ChubNode, f: FetchFn): Promise<Lorebook> {
   let raw: any;
-  const res = await f(`${CHUB_API}/api/lorebooks/download`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ fullPath: node.fullPath, format: 'SILLYTAVERN', version: 'main' }) });
-  if (res.ok) raw = await res.json();
-  else {
+  try {
     const n = await chubDetails(node.fullPath, 'lorebooks', f);
-    raw = n?.definition?.embedded_lorebook ?? n?.definition;
-    if (!raw) throw new Error(`Не удалось скачать лорбук (HTTP ${res.status})`);
+    raw = n?.definition?.embedded_lorebook ?? (n?.definition?.entries ? n.definition : undefined);
+  } catch { /* fall through */ }
+  if (!raw) {
+    const res = await f(`${CHUB_API}/api/lorebooks/download`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ fullPath: node.fullPath, format: 'SILLYTAVERN', version: 'main' }) });
+    if (!res.ok) throw new Error(`Не удалось скачать лорбук (HTTP ${res.status})`);
+    raw = await res.json();
   }
   return { ...importLorebook(raw, node.name), name: raw?.name || node.name, source: `chub:${node.fullPath}` };
 }

@@ -209,3 +209,25 @@ test('util: macros and session id', () => {
   assert.equal(applyMacros('{{char}} & {{ USER }} {{unknown}} <BOT>', { char: 'A', user: 'B' }), 'A & B {{unknown}} A');
   assert.match(sessionId(), /^[0-9a-f-]{36}$/);
 });
+
+test('chub: details API first, PNG fallback, lorebook from definition', async () => {
+  const { chubImportCharacter, chubImportLorebook } = await import('../chub');
+  const node = { id: 1, fullPath: 'u/c', name: 'C', tagline: 't', description: '', topics: [], starCount: 0, downloads: 0, avatar: 'https://a', nsfw: false };
+  const calls: string[] = [];
+  const f = async (url: string) => {
+    calls.push(url);
+    if (url.includes('/api/characters/u/c?full=true')) return { ok: true, status: 200, json: async () => ({ node: { name: 'C', topics: ['x'], definition: { name: 'C', personality: 'desc', first_message: 'hi', embedded_lorebook: { entries: [{ keys: ['k'], content: 'v' }] } } } }) };
+    if (url.includes('/api/lorebooks/u/c?full=true')) return { ok: true, status: 200, json: async () => ({ node: { definition: { embedded_lorebook: { name: 'LB', entries: [{ keys: ['a'], content: 'b' }] } } } }) };
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const c = await chubImportCharacter(node, f);
+  assert.equal(c.description, 'desc');
+  assert.equal(c.firstMessage, 'hi');
+  assert.equal(c.lorebook?.entries[0].content, 'v');
+  assert.equal(calls.length, 1);
+  const lb = await chubImportLorebook(node, f);
+  assert.equal(lb.name, 'LB');
+  const png = characterToPng(blankCharacter({ name: 'P' }), base64ToBytes(BLANK_PNG_B64));
+  const f2 = async (url: string) => (url.includes('charhub') ? { ok: true, status: 200, arrayBuffer: async () => png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) } : { ok: false, status: 500, json: async () => ({}) });
+  assert.equal((await chubImportCharacter(node, f2)).name, 'P');
+});
