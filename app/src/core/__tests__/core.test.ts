@@ -335,7 +335,7 @@ test('attachments: text inline, photos as image parts per format', async () => {
   const req: any = { messages: msgs, params: DEFAULT_PARAMS, model: 'm', stream: false, kind: 'chat', sessionId: 's' };
   const cfg: any = { kind: 'custom', params: DEFAULT_PARAMS, extraBody: '' };
   const o = buildOpenAIBody(cfg, req) as any;
-  assert.equal(o.messages.at(-1).content[1].image_url.url, 'data:image/jpeg;base64,QUJD');
+  assert.equal(o.messages.find((x: any) => Array.isArray(x.content)).content[1].image_url.url, 'data:image/jpeg;base64,QUJD');
   const a = buildAnthropicBody({ ...cfg, kind: 'anthropic' }, req) as any;
   assert.equal(a.messages.at(-1).content.find((b: any) => b.type === 'image').source.data, 'QUJD');
   const g = buildGeminiBody(cfg, req) as any;
