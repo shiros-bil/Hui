@@ -7,11 +7,12 @@ import { useStore } from '../../src/state/store';
 import { Avatar, Card, Empty, FadeIn, Field, IconBtn, Row, T, animateLayout, useTheme } from '../../src/ui/kit';
 import { DyingRow, ShatterImage } from '../../src/ui/Shatter';
 import { confirmDelete } from '../../src/state/characterActions';
+import { stripThinking } from '../../src/core/prompt';
 import type { Chat } from '../../src/core/types';
 
 const preview = (ch: Chat) => {
   const last = ch.messages[ch.messages.length - 1];
-  return last ? `${last.name}: ${last.swipes[last.swipeIndex]?.text ?? ''}` : 'Пусто';
+  return last ? `${last.name}: ${stripThinking(last.swipes[last.swipeIndex]?.text ?? '').replace(/\s+/g, ' ').trim()}` : 'Пусто';
 };
 
 function ChatRow({ ch, hit, avatar, name, nested }: { ch: Chat; hit?: string; avatar?: string; name: string; nested?: boolean }) {
