@@ -166,6 +166,9 @@ export interface Message {
   createdAt: number;
 }
 
+export interface MusicTrack { id: ID; name: string; uri: string } // file:// in the app folder, or http(s) URL
+export interface ChatMusic { tracks: MusicTrack[]; volume: number; shuffle: boolean; autoplay: boolean }
+
 export interface Chat {
   id: ID;
   title: string;
@@ -187,6 +190,7 @@ export interface Chat {
   contextDepth: number; // max history messages (0 = unlimited)
   background?: string; // chat background image / GIF (overrides the character's)
   backgroundDim?: number; // 0..0.9 darkening over the background
+  music?: ChatMusic; // ambient / background playlist
   params?: Partial<SamplingParams>;
   createdAt: number;
   updatedAt: number;

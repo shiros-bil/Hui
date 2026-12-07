@@ -2,7 +2,7 @@
   "expo": {
     "name": "AI RP Studio",
     "slug": "ai-rp-studio",
-    "version": "1.15.0",
+    "version": "1.16.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -44,7 +44,15 @@
         }
       ],
       "expo-image",
-      "expo-video"
+      "expo-video",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ]
     ],
     "scheme": "airpstudio",
     "backgroundColor": "#080808"

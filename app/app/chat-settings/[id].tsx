@@ -5,12 +5,13 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { chatParticipants, chatProvider, chatToText, effectiveParams, summarize } from '../../src/state/engine';
 import { DEFAULT_PARAMS, presetOf } from '../../src/core/providers';
-import type { Chat, SamplingParams } from '../../src/core/types';
-import { Avatar, Btn, Dropdown, Field, Group, H, NumField, Row, Screen, Section, T, Toggle, useTheme } from '../../src/ui/kit';
+import type { Chat, ChatMusic, SamplingParams } from '../../src/core/types';
+import { Avatar, Btn, Dropdown, Field, Group, H, IconBtn, NumField, Row, Screen, Section, T, Toggle, useTheme } from '../../src/ui/kit';
 import { ProviderLogo } from '../../src/ui/ProviderLogo';
 import { SmartImage } from '../../src/ui/SmartImage';
 import { confirm, pickImageDataUri, shareFile } from '../../src/ui/files';
-import { sessionId } from '../../src/core/util';
+import { sessionId, uid } from '../../src/core/util';
+import { DEFAULT_MUSIC, deleteTrackFile, nextTrack, pauseMusic, pickTracks, playChatMusic, setMusicVolume, useMusicState } from '../../src/state/music';
 
 export default function ChatSettings() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -19,6 +20,8 @@ export default function ChatSettings() {
   const chat = st.chats.find((x) => x.id === id);
   const [sum, setSum] = useState(false);
   const [bgUrl, setBgUrl] = useState('');
+  const [trackUrl, setTrackUrl] = useState('');
+  const player = useMusicState();
   if (!chat) return null;
   const set = (p: Partial<Chat>) => st.upsert('chats', { ...chat, ...p });
   const prov = chatProvider(chat);
@@ -30,6 +33,8 @@ export default function ChatSettings() {
   const cardBg = parts[0]?.background;
   const bg = chat.background || cardBg;
   const dim = chat.backgroundDim ?? 0.55;
+  const mu = chat.music ?? DEFAULT_MUSIC;
+  const setM = (x: Partial<ChatMusic>) => set({ music: { ...mu, ...x } });
 
   return (
     <Screen>
@@ -70,6 +75,37 @@ export default function ChatSettings() {
         {bg ? <>
           <NumField label="Затемнение" value={Math.round(dim * 100)} step={5} min={0} max={90} onChange={(v) => set({ backgroundDim: v / 100 })} />
           {chat.background ? <Btn small kind="ghost" icon="close" title={cardBg ? 'Вернуть фон карточки' : 'Убрать фон'} onPress={() => set({ background: undefined })} /> : null}
+        </> : null}
+      </Group>
+
+      <H right={<T size={12} color={c.dim}>{mu.tracks.length ? `${mu.tracks.length} трек.` : ''}</T>}>Музыка</H>
+      <Group style={{ paddingVertical: 10 }}>
+        {mu.tracks.map((t, i) => (
+          <Row key={t.id} style={{ paddingVertical: 6 }}>
+            <Pressable onPress={() => playChatMusic(chat.id, { ...mu, shuffle: false }, i)} hitSlop={6}>
+              <Ionicons name={player.playing && player.owner === chat.id && player.track === t.name ? 'volume-high' : 'play-circle-outline'} size={24} color={c.text} />
+            </Pressable>
+            <View style={{ flex: 1 }}>
+              <T size={14} numberOfLines={1}>{t.name}</T>
+              <T size={11} color={c.dim} numberOfLines={1}>{t.uri.startsWith('http') ? t.uri : 'файл'}</T>
+            </View>
+            <IconBtn icon="close" size={18} color={c.sub} onPress={() => { deleteTrackFile(t); setM({ tracks: mu.tracks.filter((x) => x.id !== t.id) }); }} />
+          </Row>
+        ))}
+        {!mu.tracks.length && <T size={13} color={c.dim} style={{ paddingVertical: 6 }}>Эмбиент, саундтрек, звуки дождя… Играет по кругу, пока открыт чат.</T>}
+        <Row style={{ marginTop: 6 }}>
+          <Btn small icon="musical-notes-outline" title="Добавить треки" onPress={async () => { const t = await pickTracks(); if (t.length) setM({ tracks: [...mu.tracks, ...t] }); }} />
+          {mu.tracks.length ? <Btn small kind="ghost" icon={player.playing && player.owner === chat.id ? 'pause' : 'play'} title={player.playing && player.owner === chat.id ? 'Пауза' : 'Играть'} onPress={() => player.playing && player.owner === chat.id ? pauseMusic() : playChatMusic(chat.id, mu)} /> : null}
+          {mu.tracks.length > 1 && player.owner === chat.id ? <IconBtn icon="play-skip-forward" onPress={nextTrack} /> : null}
+        </Row>
+        <Row style={{ marginTop: 8 }}>
+          <View style={{ flex: 1 }}><Field placeholder="или ссылка на аудио (mp3, ogg…)" value={trackUrl} onChangeText={setTrackUrl} autoCapitalize="none" /></View>
+          <Btn small title="OK" disabled={!/^https?:\/\//.test(trackUrl.trim())} onPress={() => { const u = trackUrl.trim(); setM({ tracks: [...mu.tracks, { id: uid(), name: decodeURIComponent(u.split('/').pop()?.split('?')[0] || 'трек').replace(/\.[^.]+$/, ''), uri: u }] }); setTrackUrl(''); }} />
+        </Row>
+        {mu.tracks.length ? <>
+          <NumField label="Громкость" value={Math.round(mu.volume * 100)} step={5} min={0} max={100} onChange={(v) => { setMusicVolume(v / 100); setM({ volume: v / 100 }); }} />
+          <Toggle label="Перемешивать" value={mu.shuffle} onChange={(v) => setM({ shuffle: v })} />
+          <Toggle label="Включать при входе в чат" value={mu.autoplay} onChange={(v) => setM({ autoplay: v })} />
         </> : null}
       </Group>
 

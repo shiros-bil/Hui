@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, Dimensions, Image, Keyboard, StyleSheet, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, Animated, AppState, Dimensions, Image, Keyboard, StyleSheet, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
@@ -11,6 +11,7 @@ import { renderMarkdown } from '../../src/core/markdown';
 import { applyRegex, formatThinking } from '../../src/core/prompt';
 import { chatShell } from '../../src/ui/chatHtml';
 import { SmartImage } from '../../src/ui/SmartImage';
+import { musicPlaying, pauseMusic, playChatMusic, resumeMusic, stopMusic, useMusicState } from '../../src/state/music';
 import { Btn, IconBtn, Row, T, useTheme } from '../../src/ui/kit';
 import type { Attachment, Message } from '../../src/core/types';
 import { pickFiles, pickPhotos, takePhoto } from '../../src/state/attachments';
@@ -81,6 +82,18 @@ export default function ChatScreen() {
     web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)},${scroll});true;`);
   }, [ready, chat, regex, s.allowHtml, s.showThinking]); // eslint-disable-line
 
+  const music = useMusicState();
+  const hasMusic = useStore((st) => !!st.chats.find((x) => x.id === id)?.music?.tracks.length);
+  useEffect(() => {
+    const m = useStore.getState().chats.find((x) => x.id === id)?.music;
+    if (m?.autoplay && m.tracks.length) playChatMusic(id!, m);
+    let wasPlaying = false;
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st !== 'active') { wasPlaying = musicPlaying(); if (wasPlaying) pauseMusic(); }
+      else if (wasPlaying) resumeMusic();
+    });
+    return () => { sub.remove(); stopMusic(id); };
+  }, [id, hasMusic]);
   if (!chat) return <View style={{ flex: 1, backgroundColor: c.bg }}><Stack.Screen options={{ title: 'Чат' }} /><T>Чат не найден</T></View>;
   const prov = chatProvider(chat);
   const built = buildFor(chat);
@@ -151,6 +164,7 @@ export default function ChatScreen() {
           <T size={11} color={c.dim} numberOfLines={1}>{prov ? (chat.model || prov.model) : 'API не настроен'}</T>
         </View>
       ), headerRight: () => <Row style={{ gap: 0 }}>
+        {chat.music?.tracks.length ? <IconBtn icon={music.playing && music.owner === chat.id ? 'musical-notes' : 'musical-notes-outline'} onPress={() => music.playing && music.owner === chat.id ? pauseMusic() : music.owner === chat.id ? resumeMusic() : playChatMusic(chat.id, chat.music!)} /> : null}
         <IconBtn icon="eye-outline" onPress={() => router.push(`/context/${chat.id}`)} />
         <IconBtn icon="options-outline" onPress={() => router.push(`/chat-settings/${chat.id}`)} />
       </Row> }} />
