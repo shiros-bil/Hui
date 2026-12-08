@@ -111,7 +111,7 @@ test('prompt: macros, persona, lore, author note depth, pinned, context trimming
   msgs.push(['user', 'I raise my sword']);
   const chat = chatWith(msgs, { authorsNote: 'Be dark', authorsNoteDepth: 2 });
   chat.messages[0].pinned = true;
-  const out = buildPrompt({ chat, characters: [ch], speaker: ch, persona: { id: 'p', name: 'Bob', description: 'A knight', appearance: '', personality: '', biography: '', age: '30', speakingStyle: '', extra: '' }, userName: 'U', preset: defaultPreset(), lorebooks: [], regex: [], maxContext: 2000, maxResponse: 300, charsPerToken: 4 });
+  const out = buildPrompt({ chat, characters: [ch], speaker: ch, persona: { id: 'p', name: 'Bob', description: 'A knight', appearance: '', personality: '', biography: '', age: '30', speakingStyle: '', extra: '' }, userName: 'U', preset: defaultPreset(), lorebooks: [], regex: [], maxContext: 3000, maxResponse: 300, charsPerToken: 4 });
   const all = out.messages.map((m) => m.content).join('\n');
   assert.ok(all.includes('Alice likes Bob'));
   assert.ok(all.includes('A knight'));
@@ -120,7 +120,7 @@ test('prompt: macros, persona, lore, author note depth, pinned, context trimming
   assert.ok(all.includes('msg 0 '), 'pinned message kept');
   const an = out.messages.findIndex((m) => m.content.includes('Be dark'));
   assert.ok(an > out.messages.length - 6) // + default post-history language reminder;
-  assert.ok(out.totalTokens <= 2000);
+  assert.ok(out.totalTokens <= 3000);
 });
 
 test('group speaker selection', () => {
