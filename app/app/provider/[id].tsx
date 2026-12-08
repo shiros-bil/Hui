@@ -6,7 +6,7 @@ import { useStore } from '../../src/state/store';
 import { secrets } from '../../src/core/db';
 import { appFetch, SUMMARY_LEVELS } from '../../src/state/engine';
 import { humanError, listModels, presetOf, testConnection } from '../../src/core/providers';
-import type { ApiFormat, ProviderConfig } from '../../src/core/types';
+import type { ReasoningLevel, ApiFormat, ProviderConfig } from '../../src/core/types';
 import { safeJson } from '../../src/core/util';
 import { Btn, Dropdown, FadeIn, Field, NumField, Pill, Row, Screen, Section, Segmented, T, Toggle, useTheme } from '../../src/ui/kit';
 import { ProviderLogo } from '../../src/ui/ProviderLogo';
@@ -84,6 +84,9 @@ export default function ProviderEdit() {
           <NumField label="Макс. контекст (токены)" value={p.maxContext} step={1024} min={512} max={2000000} onChange={(v) => set({ maxContext: v })} />
           <NumField label="Макс. токенов ответа" value={p.params.maxTokens} step={50} min={16} max={64000} onChange={(v) => setP('maxTokens', v)} />
           <Toggle label="Streaming" hint="Ответ печатается по мере генерации" value={p.stream} onChange={(v) => set({ stream: v })} />
+          <T size={13} color={c.sub}>Бюджет мышления</T>
+          <Segmented<ReasoningLevel> value={p.reasoning ?? 'auto'} onChange={(v) => set({ reasoning: v === 'auto' ? undefined : v })} options={[{ value: 'auto', label: 'Авто' }, { value: 'off', label: 'Выкл' }, { value: 'min', label: 'Мин' }, { value: 'low', label: 'Низкий' }, { value: 'medium', label: 'Средний' }, { value: 'high', label: 'Высокий' }]} />
+          <T size={12} color={c.dim} style={{ marginBottom: 10 }}>{({ auto: 'Как решит модель/провайдер.', off: 'Без размышлений: быстрее и дешевле, весь лимит уходит на ответ. Если модель не умеет отключать мышление, будет минимальным.', min: 'Совсем коротко подумать (~1K токенов).', low: 'Немного подумать (~2K токенов).', medium: 'Средне (~8K токенов).', high: 'Глубоко (~24K токенов): дольше и дороже.' } as Record<string, string>)[p.reasoning ?? 'auto']} Работает только у моделей с мышлением; если модель не поддерживает настройку, запрос уйдёт без неё.</T>
           <Dropdown label="Модель для сжатия контекста" value={p.summaryModel || ''} searchable items={[{ value: '', label: 'Та же, что в чате' }, ...Array.from(new Set([...(p.model ? [p.model] : []), ...p.models])).map((m) => ({ value: m, label: m }))]} onChange={(m) => set({ summaryModel: m || undefined })} />
           <T size={12} color={c.dim} style={{ marginTop: -4, marginBottom: 10 }}>Пишет краткое содержание истории, когда чат становится длинным. Подойдёт быстрая и дешёвая модель.</T>
           <T size={13} color={c.sub}>Сила сжатия</T>

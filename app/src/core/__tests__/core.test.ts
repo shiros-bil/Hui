@@ -431,3 +431,29 @@ test('stripDashes keeps hyphens, lists, ranges and code', async () => {
   assert.equal(stripDashes('- пункт\n- второй'), '- пункт\n- второй');
   assert.equal(stripDashes('```\na — b\n```'), '```\na — b\n```');
 });
+
+test('thinking budget: request bodies per API and fallback when refused', async () => {
+  const P = await import('../providers');
+  const base = (kind: any, reasoning: any) => ({ ...P.newProvider(kind), reasoning });
+  const req: any = { messages: [{ role: 'user', content: 'hi' }], params: { ...P.newProvider('openai').params, maxTokens: 1000 }, model: 'm', stream: false, kind: 'chat' };
+  assert.equal((P.buildOpenAIBody(base('openai', 'off'), req) as any).reasoning_effort, 'none');
+  const ds: any = P.buildOpenAIBody(base('deepseek', 'off'), req);
+  assert.deepEqual([ds.reasoning_effort, ds.thinking, ds.enable_thinking], ['none', { type: 'disabled' }, false]);
+  assert.deepEqual((P.buildOpenAIBody(base('openrouter', 'min'), req) as any).reasoning, { effort: 'minimal' });
+  assert.equal((P.buildOpenAIBody(base('openai', undefined), req) as any).reasoning_effort, undefined);
+  assert.equal((P.buildOpenAIBody(base('opencode-go', undefined), req) as any).reasoning_effort, 'low');
+  const an: any = P.buildAnthropicBody(base('anthropic', 'low'), req);
+  assert.deepEqual([an.thinking, an.max_tokens, an.temperature], [{ type: 'enabled', budget_tokens: 2048 }, 3048, 1]);
+  const ge: any = P.buildGeminiBody(base('gemini', 'off'), req);
+  assert.deepEqual(ge.generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  // Refused twice → third request carries no thinking params.
+  const bodies: any[] = [];
+  const f: any = async (_u: string, init: any) => {
+    bodies.push(JSON.parse(init.body));
+    if (bodies.length < 3) return { ok: false, status: 400, headers: new Map(), text: async () => JSON.stringify({ error: { message: 'Unrecognized request argument supplied: reasoning_effort' } }) };
+    return { ok: true, status: 200, headers: new Map(), json: async () => ({ choices: [{ message: { content: 'OK' } }] }) };
+  };
+  const r = await P.runChat(base('openai', 'off'), 'k', req, f);
+  assert.equal(r.text, 'OK');
+  assert.deepEqual(bodies.map((b) => b.reasoning_effort), ['none', 'low', undefined]);
+});

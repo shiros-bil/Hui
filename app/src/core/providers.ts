@@ -1,6 +1,6 @@
 // Provider Adapter System. Chat engine talks only to `ChatRequest` -> adapter; adding a provider = adding a preset
 // (if it speaks an existing wire format) or a new adapter implementing `Adapter`.
-import type { ApiFormat, ProviderConfig, ProviderKind, SamplingParams } from './types';
+import type { ApiFormat, ProviderConfig, ProviderKind, ReasoningLevel, SamplingParams } from './types';
 import { safeJson, sessionId, uid } from './util';
 
 export const APP_USER_AGENT = 'ai-rp-studio/1.0';
@@ -22,6 +22,7 @@ export interface ChatRequest {
   sessionId?: string; // only sent for agent/chat requests where the provider uses it
   signal?: AbortSignal;
   onToken?: (delta: string, full: string) => void;
+  reasoningStage?: 0 | 1 | 2; // 0 = as configured, 1 = safest form, 2 = no thinking params (the API rejected them)
 }
 
 export interface ChatResult { text: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; headers: Record<string, string>; finishReason?: string }
@@ -178,6 +179,13 @@ function openRouterCacheMarks(cfg: ProviderConfig, model: string, messages: any[
   return out;
 }
 
+// ---------- Thinking budget ----------
+/** The configured thinking level, unless a retry dropped it after the API refused the parameters. */
+function reasoningOf(cfg: ProviderConfig, req: ChatRequest): ReasoningLevel {
+  return req.reasoningStage === 2 ? 'auto' : cfg.reasoning ?? 'auto';
+}
+export const THINK_BUDGET: Record<Exclude<ReasoningLevel, 'auto' | 'off'>, number> = { min: 1024, low: 2048, medium: 8192, high: 24576 };
+
 // ---------- OpenAI-compatible ----------
 export function buildOpenAIBody(cfg: ProviderConfig, req: ChatRequest) {
   const caps = presetOf(cfg.kind).caps;
@@ -193,7 +201,19 @@ export function buildOpenAIBody(cfg: ProviderConfig, req: ChatRequest) {
   if (req.stream) body.stream_options = { include_usage: true };
   // OpenCode routes reasoning models: low effort keeps hidden thinking short (measured: muse-spark 1310 → 449 reasoning
   // tokens, glm-5.3 945 → 9) so the reply isn't starved by max_tokens. Override with extraBody {"reasoning_effort": …}.
-  if (cfg.kind === 'opencode-go' || cfg.kind === 'opencode-zen') body.reasoning_effort = 'low';
+  const lvl = reasoningOf(cfg, req);
+  if (lvl === 'auto') { if (isOpenCode(cfg) && req.reasoningStage !== 2) body.reasoning_effort = 'low'; }
+  else if (cfg.kind === 'openrouter') body.reasoning = lvl === 'off' ? (req.reasoningStage ? { effort: 'low' } : { enabled: false }) : { effort: lvl === 'min' ? (req.reasoningStage ? 'low' : 'minimal') : lvl };
+  else {
+    const safe = !!req.reasoningStage;
+    body.reasoning_effort = safe ? (lvl === 'off' || lvl === 'min' ? 'low' : lvl) : ({ off: 'none', min: 'minimal', low: 'low', medium: 'medium', high: 'high' } as const)[lvl];
+    // Open-weight models (Qwen, GLM, DeepSeek, Kimi…) behind OpenAI-compatible servers switch thinking with these.
+    if (lvl === 'off' && !safe && !['openai', 'groq', 'mistral'].includes(cfg.kind)) {
+      body.thinking = { type: 'disabled' };
+      body.enable_thinking = false;
+      body.chat_template_kwargs = { enable_thinking: false, thinking: false };
+    }
+  }
   return { ...body, ...safeJson<object>(cfg.extraBody, {}) };
 }
 
@@ -282,6 +302,15 @@ export function buildAnthropicBody(cfg: ProviderConfig, req: ChatRequest) {
   if (p.topK > 0) body.top_k = p.topK;
   else if (p.topP < 1) body.top_p = p.topP; // newer models reject temperature+top_p together only when both non-default; keep one
   if (p.stop.length) body.stop_sequences = p.stop;
+  const lvl = reasoningOf(cfg, req);
+  if (lvl === 'off') { if (!req.reasoningStage) body.thinking = { type: 'disabled' }; }
+  else if (lvl !== 'auto') {
+    // Extended thinking: the budget counts toward max_tokens, and sampling must stay at defaults.
+    const budget = THINK_BUDGET[lvl];
+    body.thinking = { type: 'enabled', budget_tokens: budget };
+    body.max_tokens = p.maxTokens + budget;
+    body.temperature = 1; delete body.top_k; delete body.top_p;
+  }
   return { ...body, ...safeJson<object>(cfg.extraBody, {}) };
 }
 
@@ -341,6 +370,15 @@ export function buildGeminiBody(cfg: ProviderConfig, req: ChatRequest) {
   if (p.stop.length) generationConfig.stopSequences = p.stop.slice(0, 5);
   if (p.frequencyPenalty) generationConfig.frequencyPenalty = p.frequencyPenalty;
   if (p.presencePenalty) generationConfig.presencePenalty = p.presencePenalty;
+  const lvl = reasoningOf(cfg, req);
+  if (lvl !== 'auto') {
+    if (req.reasoningStage) generationConfig.thinkingConfig = { thinkingLevel: lvl === 'high' || lvl === 'medium' ? 'high' : 'low' }; // Gemini 3
+    else {
+      const budget = lvl === 'off' ? 0 : THINK_BUDGET[lvl];
+      generationConfig.thinkingConfig = { thinkingBudget: budget };
+      generationConfig.maxOutputTokens = p.maxTokens + budget; // thinking counts toward the output limit
+    }
+  }
   const body: any = { contents, generationConfig, safetySettings: ['HARASSMENT', 'HATE_SPEECH', 'SEXUALLY_EXPLICIT', 'DANGEROUS_CONTENT'].map((c) => ({ category: `HARM_CATEGORY_${c}`, threshold: 'BLOCK_NONE' })) };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   return { ...body, ...safeJson<object>(cfg.extraBody, {}) };
@@ -387,10 +425,18 @@ export function formatFor(cfg: ProviderConfig, model: string): ApiFormat {
   return cfg.format;
 }
 
+const REASONING_REJECT = /reason|think|effort|budget|enable_thinking|chat_template|unrecognized|unknown|unsupported|not support|extra|not permitted|invalid/i;
+
 export async function runChat(cfg: ProviderConfig, key: string, req: ChatRequest, f: FetchFn): Promise<ChatResult> {
   try {
     return await ADAPTERS[formatFor(cfg, req.model)].chat(cfg, key, req, f);
   } catch (e: any) {
+    // The model/server refused the thinking settings: retry in a safer form, then without them.
+    const stage = req.reasoningStage ?? 0;
+    const configured = (cfg.reasoning ?? 'auto') !== 'auto' || isOpenCode(cfg);
+    if (e instanceof ApiError && (e.status === 400 || e.status === 422) && configured && stage < 2 && REASONING_REJECT.test(e.message)) {
+      return runChat(cfg, key, { ...req, reasoningStage: (stage + 1) as 1 | 2 }, f);
+    }
     if (e instanceof ApiError || e?.name === 'AbortError') throw e;
     throw new ApiError(0, String(e?.message ?? e), 'network');
   }
