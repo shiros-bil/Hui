@@ -139,6 +139,7 @@ export interface Swipe {
   text: string;
   model?: string;
   tokens?: number; // completion tokens reported by the API
+  original?: string; // text before the user translated it (the 'Перевести' button)
   createdAt: number;
 }
 

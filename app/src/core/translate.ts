@@ -33,7 +33,8 @@ export function isMostlyCyrillic(s: string): boolean {
   return cyr / letters.length > 0.3;
 }
 
-const PROTECT = /\{\{[^}]+\}\}|<START>|<\/?[a-zA-Z][^>]*>/g;
+// Code, styles and scripts are kept whole; then macros and single tags.
+const PROTECT = /```[\s\S]*?```|`[^`\n]+`|<(style|script|svg)\b[\s\S]*?<\/\1\s*>|\{\{[^}]+\}\}|<START>|<\/?[a-zA-Z][^>]*>/gi;
 
 export function protect(text: string): { text: string; tokens: string[] } {
   const tokens: string[] = [];
@@ -185,4 +186,31 @@ export function translateCached(text: string, f: FetchFn, target = 'ru'): Promis
   });
   pending.set(key, pr);
   return pr;
+}
+
+/**
+ * Translate a chat message on demand: every line that is not in `target` yet is translated, even when the
+ * message as a whole already looks translated (fixes leftovers). Code, styles, scripts, tags and macros stay intact.
+ */
+export async function translateMessage(text: string, f: FetchFn, target = 'ru'): Promise<string> {
+  const { text: safe, tokens } = protect(text);
+  const lines = safe.split(/(\n)/);
+  const idx: number[] = [];
+  lines.forEach((l, i) => {
+    const bare = l.replace(/\[\[\d+\]\]/g, ' ');
+    if (l === '\n' || !/\p{L}/u.test(bare)) return;
+    if (looksLike(bare, target) && (bare.match(/\p{L}/gu) ?? []).length >= 3) return;
+    idx.push(i);
+  });
+  if (!idx.length) return text;
+  // Long lines are split so each piece fits the endpoint.
+  const pieces: string[] = []; const map: { i: number; parts: number[]; lead: string; trail: string }[] = [];
+  for (const i of idx) {
+    const l = lines[i]; const lead = l.match(/^\s*/)![0], trail = l.match(/\s*$/)![0];
+    const parts = chunk(l.trim(), 1800).map((p) => pieces.push(p) - 1);
+    map.push({ i, parts, lead, trail });
+  }
+  const done = await rawMany(pieces, f, target);
+  for (const m of map) lines[m.i] = m.lead + m.parts.map((k) => done[k].trim()).join(' ') + m.trail;
+  return restore(lines.join(''), tokens);
 }

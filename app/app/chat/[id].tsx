@@ -6,7 +6,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
-import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, sendUserMessage, setSwipe, stopGeneration, updateMessage, buildFor } from '../../src/state/engine';
+import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, appFetch, sendUserMessage, setSwipe, stopGeneration, updateMessage, buildFor } from '../../src/state/engine';
 import { needsFrame, renderFrameHtml, renderMarkdown } from '../../src/core/markdown';
 
 const rawCache = new Map<string, string>();
@@ -31,6 +31,7 @@ import type { Attachment, Message } from '../../src/core/types';
 import { pickFiles, pickPhotos, takePhoto } from '../../src/state/attachments';
 import { alert } from '../../src/ui/Dialog';
 import { estimateTokens } from '../../src/core/util';
+import { deviceLang, translateMessage } from '../../src/core/translate';
 import { ActionSheet } from '../../src/ui/ActionSheet';
 
 // Typings of react-native-webview lag behind React 19 types; runtime API is unchanged.
@@ -52,6 +53,7 @@ export default function ChatScreen() {
   const [atts, setAtts] = useState<Attachment[]>([]);
   const [attBusy, setAttBusy] = useState(false);
   const sentAtt = useRef(new Set<string>());
+  const [trBusy, setTrBusy] = useState<Record<string, true>>({});
   const aiOk = useRef(false); // card->AI requests confirmed for this chat visit
   const [queued, setQueued] = useState<{ text: string; atts: Attachment[] } | null>(null);
   const lastLen = useRef(-1);
@@ -95,14 +97,14 @@ export default function ChatScreen() {
       if (m.attachments?.length && !sentAtt.current.has(m.id)) { sentAtt.current.add(m.id); att = attHtml(m.attachments); }
       const sw = m.swipes[m.swipeIndex];
       const meta = streaming ? '' : [s.showMsgTime ? when(m.role === 'assistant' ? sw?.createdAt ?? m.createdAt : m.createdAt) : '', s.showMsgTokens ? `${sw?.tokens ?? Math.ceil(stripThinking(raw).length / s.charsPerToken)} ток.` : ''].filter(Boolean).join(' · ');
-      return { id: m.id, role: m.role, name: m.name, html: frame !== undefined ? '' : html, ...(frame !== undefined ? { frame } : {}), meta, ...(att !== undefined ? { att } : {}), si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, avatarKey: m.role === 'user' ? 'user' : m.characterId };
+      return { id: m.id, role: m.role, name: m.name, html: frame !== undefined ? '' : html, ...(frame !== undefined ? { frame } : {}), meta, ...(att !== undefined ? { att } : {}), si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, trb: !!trBusy[m.id], tro: sw?.original !== undefined, avatarKey: m.role === 'user' ? 'user' : m.characterId };
     });
     // Scroll only on open and when the user's own message appears — not while the reply streams.
     const fresh = chat.messages.slice(Math.max(0, lastLen.current)).some((m) => m.role === 'user');
     const scroll = lastLen.current < 0 || (chat.messages.length > lastLen.current && fresh);
     lastLen.current = chat.messages.length;
     web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)},${scroll});true;`);
-  }, [ready, chat, regex, s.allowHtml, s.allowScripts, s.showThinking, s.showMsgTime, s.showMsgTokens]); // eslint-disable-line
+  }, [ready, chat, trBusy, regex, s.allowHtml, s.allowScripts, s.showThinking, s.showMsgTime, s.showMsgTokens]); // eslint-disable-line
 
   const music = useMusicState();
   const musicKey = useStore((st) => { const ch = st.chats.find((x) => x.id === id); return ch ? chatMusic(ch, st.characters).tracks.map((t) => t.id).join() : ''; });
@@ -179,11 +181,30 @@ export default function ChatScreen() {
       return;
     }
     if (!m) return;
+    if (d.type === 'tr') { translateMsg(m); return; }
     if (d.type === 'menu') setMenu(m);
     if (d.type === 'swipe' && !busy) {
       const isLast = chat.messages[chat.messages.length - 1].id === m.id;
       if (d.dir === 1 && isLast && m.role === 'assistant' && m.swipeIndex === m.swipes.length - 1) run(generate(chat.id, { type: 'swipe', messageId: m.id }, tick));
       else setSwipe(chat.id, m.id, d.dir);
+    }
+  };
+
+  // Translate the shown variant again from its original text (or the current text the first time).
+  const translateMsg = async (m: Message) => {
+    if (trBusy[m.id] || isGenerating(chat.id)) return;
+    const si = m.swipeIndex, sw = m.swipes[si];
+    if (!sw) return;
+    const src = sw.original ?? sw.text;
+    setTrBusy((p) => ({ ...p, [m.id]: true }));
+    try {
+      const out = await translateMessage(src, appFetch, deviceLang());
+      if (out.trim() === sw.text.trim()) alert('Перевод', 'Нечего переводить — текст уже на нужном языке.');
+      else updateMessage(chat.id, m.id, (x) => ({ ...x, swipes: x.swipes.map((w, i) => (i === si ? { ...w, text: out, original: w.original ?? w.text } : w)) }));
+    } catch (e: any) {
+      alert('Не удалось перевести', /captcha|429/.test(String(e?.message)) ? 'Google временно ограничил перевод. Попробуйте через пару минут.' : String(e?.message ?? e));
+    } finally {
+      setTrBusy((p) => { const n = { ...p }; delete n[m.id]; return n; });
     }
   };
 
@@ -284,6 +305,7 @@ export default function ChatScreen() {
               <T color={c.sub} size={12} numberOfLines={2} style={{ margin: 6 }}>{M.name}: {M.swipes[M.swipeIndex]?.text}</T>
               {([
                 ['copy-outline', 'Копировать', () => Clipboard.setStringAsync(M.swipes[M.swipeIndex]?.text ?? '')],
+                ...(M.swipes[M.swipeIndex]?.original !== undefined ? [['language-outline', 'Показать оригинал (до перевода)', () => updateMessage(chat.id, M.id, (x) => ({ ...x, swipes: x.swipes.map((w, i) => (i === x.swipeIndex && w.original !== undefined ? { ...w, text: w.original, original: undefined } : w)) }))]] : []),
                 ['create-outline', 'Редактировать', () => setEdit({ m: M, text: M.swipes[M.swipeIndex]?.text ?? '' })],
                 ...(M.role === 'assistant' ? [
                   ['refresh-outline', 'Повторная генерация (новый вариант)', () => run(generate(chat.id, { type: 'swipe', messageId: M.id }, tick))],

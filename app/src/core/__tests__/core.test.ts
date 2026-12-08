@@ -407,3 +407,18 @@ test('rich media: SVG/video/audio/CSS images go to the frame; scripts stripped w
   assert.match(h, /<svg>/);
   assert.match(renderMarkdown('https://x.com/song.mp3'), /<audio[^>]+song\.mp3/);
 });
+
+test('translateMessage: translates leftover lines only, keeps code/style/macros', async () => {
+  const { translateMessage } = await import('../translate');
+  const sent: string[] = [];
+  const f: any = async (_u: string, init: any) => {
+    const qs = String(init.body).split('&').map((x: string) => decodeURIComponent(x.slice(2)));
+    sent.push(...qs);
+    return { ok: true, text: async () => JSON.stringify(qs.map((q: string) => [q.replace('Hello there', 'Привет').replace('She smiles', 'Она улыбается'), 'en'])) };
+  };
+  const src = '*Она смотрит на тебя.*\n"Hello there, {{user}}!"\n<style>.a{color:red}</style>\n*She smiles*';
+  const out = await translateMessage(src, f, 'ru');
+  assert.equal(out, '*Она смотрит на тебя.*\n"Привет, {{user}}!"\n<style>.a{color:red}</style>\n*Она улыбается*');
+  assert.equal(sent.length, 2);
+  assert.ok(sent.every((q) => !q.includes('color:red') && !q.includes('Она смотрит')));
+});

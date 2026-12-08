@@ -63,6 +63,10 @@ ${clrCss(c)}
 .ft .sw{margin-top:0}
 .m.user .ft{justify-content:flex-end;margin-top:4px}
 .dots{display:inline-flex;align-items:center;justify-content:center;width:34px;height:26px;border-radius:13px;color:${c.sub};font-size:1.1em;letter-spacing:1px;user-select:none;border:1px solid transparent}
+.dots.tr{font-size:.78em;letter-spacing:0;width:auto;padding:0 8px;font-weight:600}
+.dots.tr.on{color:${c.text};border-color:${c.border}}
+.dots.tr.busy{animation:trp 1s ease-in-out infinite}
+@keyframes trp{50%{opacity:.3}}
 .dots:active{background:${c.card2};border-color:${c.border}}
 #down{position:fixed;right:14px;bottom:14px;width:42px;height:42px;border-radius:21px;background:${c.card};border:1px solid ${c.border};color:${c.text};display:flex;align-items:center;justify-content:center;font-size:20px;box-shadow:0 6px 18px rgba(0,0,0,.45);opacity:0;transform:translateY(12px) scale(.9);pointer-events:none;transition:opacity .2s,transform .2s}
 #down.on{opacity:1;transform:none;pointer-events:auto}
@@ -138,7 +142,7 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
     var av=avatars[m.avatarKey];
     var avh=av?'<img class="av" src="'+esc(av)+'">':'<div class="av">'+esc((m.name||'?').slice(0,1).toUpperCase())+'</div>';
     var sw=(m.swipes>1||(m.canSwipe&&!m.streaming))&&m.role!=='user'?'<div class="sw"><span class="a" data-act="swl">‹</span><span>'+(m.si+1)+'/'+m.swipes+'</span><span class="a" data-act="swr">›</span></div>':'';
-    var ft='<div class="ft">'+(m.role==='user'?'':sw)+(m.meta&&m.role==='user'?'<span class="meta">'+esc(m.meta)+'</span>':'')+(m.streaming?'':'<span class="dots" data-act="menu">•••</span>')+(m.meta&&m.role!=='user'?'<span class="meta">'+esc(m.meta)+'</span>':'')+'</div>';
+    var ft='<div class="ft">'+(m.role==='user'?'':sw)+(m.meta&&m.role==='user'?'<span class="meta">'+esc(m.meta)+'</span>':'')+(m.streaming||m.role!=='assistant'?'':'<span class="dots tr'+(m.trb?' busy':'')+(m.tro?' on':'')+'" data-act="tr">文A</span>')+(m.streaming?'':'<span class="dots" data-act="menu">•••</span>')+(m.meta&&m.role!=='user'?'<span class="meta">'+esc(m.meta)+'</span>':'')+'</div>';
     var flags=(m.pinned?' <span class="pin">📌</span>':'')+(m.excluded?' <span class="pin">⊘</span>':'');
     if(m.att!==undefined) atts[m.id]=m.att;
     var ah=atts[m.id]?'<div class="atts">'+atts[m.id]+'</div>':'';
@@ -153,8 +157,8 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
     var ids={};
     msgs.forEach(function(m,i){
       ids[m.id]=1;
-      var key=m.html+'|'+(m.frame==null?'':'F'+m.frame)+'|'+m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe;
-      var shape=m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.att!==undefined?'a':'')+'|'+(m.meta||'');
+      var key=m.html+'|'+(m.frame==null?'':'F'+m.frame)+'|'+m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.trb?1:0)+(m.tro?1:0);
+      var shape=m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.att!==undefined?'a':'')+'|'+(m.meta||'')+'|'+(m.trb?1:0)+(m.tro?1:0);
       var ex=document.getElementById('m-'+m.id);
       if(ex&&cache[m.id]===key&&ex===list.children[i]) return;
       // Only the text changed (streaming): update it in place, no node swap → no flicker, avatar not reloaded.
@@ -180,7 +184,7 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
     var act=t.getAttribute&&t.getAttribute('data-act');
     var m=t.closest&&t.closest('.m'); if(!m) return;
     var id=m.id.slice(2);
-    if(act==='swl') post({type:'swipe',id:id,dir:-1}); else if(act==='swr') post({type:'swipe',id:id,dir:1}); else if(act==='menu') post({type:'menu',id:id});
+    if(act==='swl') post({type:'swipe',id:id,dir:-1}); else if(act==='swr') post({type:'swipe',id:id,dir:1}); else if(act==='menu') post({type:'menu',id:id}); else if(act==='tr') post({type:'tr',id:id});
   });
   document.addEventListener('touchstart',function(e){var m=e.target.closest&&e.target.closest('.m');tid=m?m.id.slice(2):null;tx=e.touches[0].clientX;ty=e.touches[0].clientY;moved=false;
 },{passive:true});
