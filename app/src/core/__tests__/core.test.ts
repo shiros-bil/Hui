@@ -381,3 +381,17 @@ test('card music: V3 audio assets, RisuAI additionalAssets, PNG __asset chunks',
   assert.deepEqual(ch.music?.map((t) => [t.name, t.uri]), [['rain', 'https://x.com/rain.mp3'], ['theme', 'data:audio/ogg;base64,AAAA'], ['bgm', 'data:audio/mpeg;base64,QUJD']]);
   assert.equal(cardToCharacter({ name: 'N' }).music, undefined);
 });
+
+test('detectMechanics: game widgets vs decoration', async () => {
+  const { detectMechanics } = await import('../mechanics');
+  const { hiddenSystemPrompt } = await import('../prompt');
+  assert.equal(detectMechanics('<div><b>HP</b> 40/100<br><b>Gold</b>: 25<br>Inventory: sword</div>').interactive, true);
+  assert.equal(detectMechanics('<table><tr><td>Сила</td><td>5</td></tr><tr><td>Ловкость</td><td>3</td></tr></table>').interactive, true);
+  assert.equal(detectMechanics('<div>x</div><script>document.onclick=()=>sendToAI("hi")</script>').interactive, true);
+  assert.equal(detectMechanics('<div style="font-family:serif"><p>Дорогой друг, уезжай на закате.</p></div>').interactive, false);
+  assert.equal(detectMechanics('<style>.t{}</style><div><button onclick="a()">Лето</button><div>Фото</div></div><script>function a(){}</script>').interactive, false);
+  assert.equal(detectMechanics('/red/hi/red/ <span style="color:red">HP 5/5 gold: 3</span>').interactive, false);
+  assert.equal(detectMechanics('```html\n<div>HP 10/10 Gold: 5</div>\n```').interactive, false);
+  assert.match(hiddenSystemPrompt(true, true), /INTERACTIVE WIDGET/);
+  assert.doesNotMatch(hiddenSystemPrompt(true, false), /INTERACTIVE WIDGET|sandbox/);
+});

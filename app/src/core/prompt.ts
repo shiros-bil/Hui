@@ -24,7 +24,7 @@ export const OLD_DEFAULT_MAINS: string[] = [
  * Built-in formatting guide, always sent first and never shown in the prompt editor or the context inspector.
  * It only explains what the chat renderer supports; story and character rules live in the user's presets.
  */
-export function hiddenSystemPrompt(allowHtml: boolean): string {
+export function hiddenSystemPrompt(allowHtml: boolean, widget = false): string {
   return [
     'FORMATTING GUIDE — how your replies are displayed in this chat app.',
     'Replies are rendered as Markdown (CommonMark + GFM). Use formatting naturally to make roleplay vivid and readable; do not overuse it and never explain the syntax.',
@@ -50,9 +50,20 @@ export function hiddenSystemPrompt(allowHtml: boolean): string {
     '- Headings (#, ##, ###) only for titles of screens/documents, not in normal prose.',
     '- Math: $inline$ and $$block$$ LaTeX.',
     '- Links: [text](https://…).',
-    allowHtml
+    allowHtml && widget
+      ? '- Inline HTML/CSS is allowed for special visuals: <span style="…">, <div style="…"> boxes, <details><summary>…</summary>…</details> collapsibles, <kbd>, <mark>. External resources and iframes are blocked.'
+      : allowHtml
       ? '- Inline HTML/CSS is allowed for special visuals: <span style="…">, <div style="…"> boxes, <details><summary>…</summary>…</details> collapsibles, <kbd>, <mark>, <sub>, <sup>, <ruby>. Scripts, iframes, forms and external resources are stripped.'
       : '- HTML is disabled in this chat: use Markdown only.',
+    ...(allowHtml && widget ? [
+      '',
+      'INTERACTIVE WIDGET',
+      'The opening message contains an HTML block with <style>/<script> (status, inventory, skills, stats, relationship or similar). The app runs it as a live widget; you see its source code.',
+      '- It shows the game state. When the story changes that state (damage, healing, items gained/used, money, skill points, levels, relationship, quest progress…), end your reply with an updated copy of the WHOLE block: same HTML structure, classes, <style> and <script>, only the values changed. Never shorten or break the code, never wrap it in a code block, never comment on it.',
+      '- If nothing in that state changed, do not repeat the block.',
+      '- Keep the values consistent with the story and with the latest copy of the block in the chat.',
+      '- Some user turns are sent by the widget\'s buttons (e.g. "spend a skill point", "use a potion"). Treat them as the user\'s in-game action: apply it in the story and show the updated block.',
+    ] : []),
     '',
     'Write the reply itself only — no meta commentary about formatting.',
   ].join('\n');
@@ -94,6 +105,7 @@ export interface BuildInput {
   trimStep?: number; // messages dropped at once when the context overflows (cache mode)
   upToIndex?: number; // build context only from messages before this index (regenerate)
   allowHtml?: boolean; // for the hidden formatting guide
+  widget?: boolean; // the opening message has an interactive game widget → add how to keep it updated
 }
 
 export interface Section { block: string; role: ChatMsg['role']; content: string; tokens: number; imageRefs?: ChatMsg['imageRefs'] }
@@ -213,7 +225,7 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
   }
   for (const b of post) if (blocks[b]) postSections.push({ block: BLOCK_LABELS[b], role: 'system', content: blocks[b]!, tokens: estimateTokens(blocks[b]!, inp.charsPerToken) });
 
-  const hidden = hiddenSystemPrompt(inp.allowHtml !== false);
+  const hidden = hiddenSystemPrompt(inp.allowHtml !== false, !!inp.widget);
   const fixed = sections.reduce((s, x) => s + x.tokens, 0) + postSections.reduce((s, x) => s + x.tokens, 0) + estimateTokens(hidden, inp.charsPerToken);
   let budget = Math.max(256, inp.maxContext - inp.maxResponse - fixed);
   const depthLimit = chat.contextDepth > 0 ? chat.contextDepth : Infinity;

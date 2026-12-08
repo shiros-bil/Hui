@@ -1,4 +1,5 @@
 // Chat Engine: generation, swipes, continue, stop, branches, summarization. Provider-agnostic.
+import { detectMechanics } from '../core/mechanics';
 import { fetch as expoFetch } from 'expo/fetch';
 import type { Attachment, Character, Chat, Message, ProviderConfig, SamplingParams } from '../core/types';
 import type { ChatMsg } from '../core/providers';
@@ -64,6 +65,17 @@ export function createChat(characterIds: string[], title?: string, personaId?: s
 export function saveChat(chat: Chat) { getState().upsert('chats', { ...chat, messages: [...chat.messages] }); }
 const liveChat = (id: string) => getState().chats.find((c) => c.id === id);
 
+/** The chat's opening message (the greeting the user picked) carries an interactive game widget. */
+const widgetCache = new Map<string, boolean>();
+export function chatHasWidget(chat: Chat): boolean {
+  const first = chat.messages.find((m) => !m.hidden);
+  if (!first || first.role !== 'assistant') return false;
+  const t = first.swipes[first.swipeIndex]?.text ?? '';
+  let v = widgetCache.get(t);
+  if (v === undefined) { v = detectMechanics(t).interactive; if (widgetCache.size > 200) widgetCache.clear(); widgetCache.set(t, v); }
+  return v;
+}
+
 export function buildFor(chat: Chat, opts: { speaker?: Character; continueText?: string; upToIndex?: number } = {}): BuildOutput & { speaker: Character } | null {
   const s = getState();
   const chars = chatParticipants(chat);
@@ -77,6 +89,7 @@ export function buildFor(chat: Chat, opts: { speaker?: Character; continueText?:
     chat, characters: chars, speaker, persona, userName: s.settings.userName, preset, lorebooks: s.lorebooks, regex: s.regex,
     maxContext: prov?.maxContext ?? 8192, maxResponse: params.maxTokens, charsPerToken: s.settings.charsPerToken,
     continueText: opts.continueText, upToIndex: opts.upToIndex, cacheFriendly: true, allowHtml: s.settings.allowHtml,
+    widget: s.settings.allowHtml && s.settings.allowScripts && chatHasWidget(chat),
   });
   return { ...out, speaker };
 }
