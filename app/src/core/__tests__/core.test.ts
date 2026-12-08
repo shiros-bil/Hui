@@ -119,7 +119,7 @@ test('prompt: macros, persona, lore, author note depth, pinned, context trimming
   assert.ok(out.droppedMessages > 0);
   assert.ok(all.includes('msg 0 '), 'pinned message kept');
   const an = out.messages.findIndex((m) => m.content.includes('Be dark'));
-  assert.ok(an > out.messages.length - 6) // + default post-history language reminder;
+  assert.ok(an > out.messages.length - 7) // + default post-history language reminder;
   assert.ok(out.totalTokens <= 3000);
 });
 
@@ -251,7 +251,7 @@ test('prompt cache: request prefix is byte-identical between turns (lore + memor
     assert.ok(same >= histStartPrev, `turn ${t}: system prefix changed`);
     // messages[0] is the hidden formatting guide; sections start at messages[1].
     assert.ok(!cur.messages.slice(1, 1 + cur.sections.findIndex((s) => s.block.startsWith('История'))).some((m) => /Dragons are real|summary \d/.test(m.content)));
-    assert.ok(cur.messages[0].content.startsWith('FORMATTING GUIDE') && !cur.sections.some((s) => s.content.startsWith('FORMATTING GUIDE')));
+    assert.ok(cur.messages[0].content.startsWith('PRIORITY') && !cur.sections.some((s) => s.content.startsWith('PRIORITY')));
     assert.ok(cur.messages[0].content.length > 0 && cur.messages.some((m) => m.content.includes('World: Eyra')));
     turns++;
     if (same >= a.length - 4) hits++; // whole previous history reused
