@@ -11,7 +11,7 @@ import { ProviderLogo } from '../../src/ui/ProviderLogo';
 import { SmartImage } from '../../src/ui/SmartImage';
 import { confirm, pickImageDataUri, shareFile } from '../../src/ui/files';
 import { sessionId, uid } from '../../src/core/util';
-import { DEFAULT_MUSIC, deleteTrackFile, nextTrack, pauseMusic, pickTracks, playChatMusic, setMusicVolume, useMusicState } from '../../src/state/music';
+import { chatMusic, DEFAULT_MUSIC, deleteTrackFile, nextTrack, pauseMusic, pickTracks, playChatMusic, setMusicVolume, useMusicState } from '../../src/state/music';
 import { alert } from '../../src/ui/Dialog';
 
 export default function ChatSettings() {
@@ -36,6 +36,9 @@ export default function ChatSettings() {
   const dim = chat.backgroundDim ?? 0.55;
   const mu = chat.music ?? DEFAULT_MUSIC;
   const setM = (x: Partial<ChatMusic>) => set({ music: { ...mu, ...x } });
+  const cardTracks = parts.flatMap((p) => p.music ?? []);
+  const full = chatMusic(chat, st.characters);
+  const total = full.tracks.length;
 
   return (
     <Screen>
@@ -79,11 +82,25 @@ export default function ChatSettings() {
         </> : null}
       </Group>
 
-      <H right={<T size={12} color={c.dim}>{mu.tracks.length ? `${mu.tracks.length} трек.` : ''}</T>}>Музыка</H>
+      <H right={<T size={12} color={c.dim}>{total ? `${total} трек.` : ''}</T>}>Музыка</H>
       <Group style={{ paddingVertical: 10 }}>
+        {cardTracks.length ? <>
+          <Toggle label="Музыка из карточки" hint={`${cardTracks.length} трек. — вшито автором персонажа`} value={!chat.cardMusicOff} onChange={(v) => set({ cardMusicOff: !v })} />
+          {!chat.cardMusicOff && cardTracks.map((t, i) => (
+            <Row key={t.id} style={{ paddingVertical: 6 }}>
+              <Pressable onPress={() => playChatMusic(chat.id, { ...full, shuffle: false }, i)} hitSlop={6}>
+                <Ionicons name={player.playing && player.owner === chat.id && player.track === t.name ? 'volume-high' : 'play-circle-outline'} size={24} color={c.text} />
+              </Pressable>
+              <View style={{ flex: 1 }}>
+                <T size={14} numberOfLines={1}>{t.name}</T>
+                <T size={11} color={c.dim} numberOfLines={1}>из карточки</T>
+              </View>
+            </Row>
+          ))}
+        </> : null}
         {mu.tracks.map((t, i) => (
           <Row key={t.id} style={{ paddingVertical: 6 }}>
-            <Pressable onPress={() => playChatMusic(chat.id, { ...mu, shuffle: false }, i)} hitSlop={6}>
+            <Pressable onPress={() => playChatMusic(chat.id, { ...full, shuffle: false }, (chat.cardMusicOff ? 0 : cardTracks.length) + i)} hitSlop={6}>
               <Ionicons name={player.playing && player.owner === chat.id && player.track === t.name ? 'volume-high' : 'play-circle-outline'} size={24} color={c.text} />
             </Pressable>
             <View style={{ flex: 1 }}>
@@ -93,17 +110,17 @@ export default function ChatSettings() {
             <IconBtn icon="close" size={18} color={c.sub} onPress={() => { deleteTrackFile(t); setM({ tracks: mu.tracks.filter((x) => x.id !== t.id) }); }} />
           </Row>
         ))}
-        {!mu.tracks.length && <T size={13} color={c.dim} style={{ paddingVertical: 6 }}>Эмбиент, саундтрек, звуки дождя… Играет по кругу, пока открыт чат.</T>}
+        {!total && <T size={13} color={c.dim} style={{ paddingVertical: 6 }}>Эмбиент, саундтрек, звуки дождя… Играет по кругу, пока открыт чат.</T>}
         <Row style={{ marginTop: 6 }}>
           <Btn small icon="musical-notes-outline" title="Добавить треки" onPress={async () => { const t = await pickTracks(); if (t.length) setM({ tracks: [...mu.tracks, ...t] }); }} />
-          {mu.tracks.length ? <Btn small kind="ghost" icon={player.playing && player.owner === chat.id ? 'pause' : 'play'} title={player.playing && player.owner === chat.id ? 'Пауза' : 'Играть'} onPress={() => player.playing && player.owner === chat.id ? pauseMusic() : playChatMusic(chat.id, mu)} /> : null}
-          {mu.tracks.length > 1 && player.owner === chat.id ? <IconBtn icon="play-skip-forward" onPress={nextTrack} /> : null}
+          {total ? <Btn small kind="ghost" icon={player.playing && player.owner === chat.id ? 'pause' : 'play'} title={player.playing && player.owner === chat.id ? 'Пауза' : 'Играть'} onPress={() => player.playing && player.owner === chat.id ? pauseMusic() : playChatMusic(chat.id, full)} /> : null}
+          {total > 1 && player.owner === chat.id ? <IconBtn icon="play-skip-forward" onPress={nextTrack} /> : null}
         </Row>
         <Row style={{ marginTop: 8 }}>
           <View style={{ flex: 1 }}><Field placeholder="или ссылка на аудио (mp3, ogg…)" value={trackUrl} onChangeText={setTrackUrl} autoCapitalize="none" /></View>
           <Btn small title="OK" disabled={!/^https?:\/\//.test(trackUrl.trim())} onPress={() => { const u = trackUrl.trim(); setM({ tracks: [...mu.tracks, { id: uid(), name: decodeURIComponent(u.split('/').pop()?.split('?')[0] || 'трек').replace(/\.[^.]+$/, ''), uri: u }] }); setTrackUrl(''); }} />
         </Row>
-        {mu.tracks.length ? <>
+        {total ? <>
           <NumField label="Громкость" value={Math.round(mu.volume * 100)} step={5} min={0} max={100} onChange={(v) => { setMusicVolume(v / 100); setM({ volume: v / 100 }); }} />
           <Toggle label="Перемешивать" value={mu.shuffle} onChange={(v) => setM({ shuffle: v })} />
           <Toggle label="Включать при входе в чат" value={mu.autoplay} onChange={(v) => setM({ autoplay: v })} />

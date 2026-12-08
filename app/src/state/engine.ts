@@ -219,6 +219,19 @@ export async function sendUserMessage(chatId: string, text: string, onUpdate?: (
   return generate(chatId, { type: 'new' }, onUpdate);
 }
 
+/** Request from card HTML (sendToAI): goes into the context as the user's turn, never shown in the chat. */
+export async function sendHiddenPrompt(chatId: string, text: string, onUpdate?: () => void) {
+  const s = getState();
+  const chat = liveChat(chatId);
+  if (!chat || !text.trim()) return null;
+  const persona = s.personas.find((p) => p.id === chat.personaId) ?? s.personas[0];
+  const m = msg('user', persona?.name || s.settings.userName, text.trim());
+  m.hidden = true;
+  saveChat({ ...chat, messages: [...chat.messages, m] });
+  onUpdate?.();
+  return generate(chatId, { type: 'new' }, onUpdate);
+}
+
 export function updateMessage(chatId: string, messageId: string, fn: (m: Message) => Message | null) {
   const c = liveChat(chatId);
   if (!c) return;

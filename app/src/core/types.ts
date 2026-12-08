@@ -7,6 +7,7 @@ export interface Character {
   name: string;
   avatar?: string; // data URI or remote URL
   background?: string; // chat background (card V3 asset type "background"), data URI or URL
+  music?: MusicTrack[]; // background music from the card (V3 / RisuAI audio assets): data URI or URL
   shortDescription: string; // tagline
   description: string; // full bio / description (Card V2 `description`)
   personality: string;
@@ -163,6 +164,7 @@ export interface Message {
   swipeIndex: number;
   pinned: boolean;
   excluded: boolean; // hidden from context
+  hidden?: boolean; // sent by card HTML (sendToAI): in context, not shown in the chat
   attachments?: Attachment[]; // user messages: photos / text files
   createdAt: number;
 }
@@ -192,6 +194,7 @@ export interface Chat {
   background?: string; // chat background image / GIF (overrides the character's)
   backgroundDim?: number; // 0..0.9 darkening over the background
   music?: ChatMusic; // ambient / background playlist
+  cardMusicOff?: boolean; // don't use the character card's music
   params?: Partial<SamplingParams>;
   createdAt: number;
   updatedAt: number;
@@ -240,6 +243,7 @@ export interface AppSettings {
   autoTranslate: boolean; // Google Translate of imported cards / Chub catalog into the phone language
   showThinking: boolean; // show model reasoning (<think>) collapsed in chat
   confirmDelete: boolean; // ask before deleting characters / chats
+  askHtmlAi: boolean; // warn before card HTML sends a hidden request to the AI
   allowScripts: boolean; // run author HTML/CSS/JS (menus, panels) in a sandboxed frame
   showMsgTime: boolean; // time under each chat message
   showMsgTokens: boolean; // token count under each chat message

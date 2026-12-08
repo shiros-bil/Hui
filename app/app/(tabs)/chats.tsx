@@ -11,7 +11,7 @@ import { stripThinking } from '../../src/core/prompt';
 import type { Chat } from '../../src/core/types';
 
 const preview = (ch: Chat) => {
-  const last = ch.messages[ch.messages.length - 1];
+  const last = [...ch.messages].reverse().find((m) => !m.hidden);
   return last ? `${last.name}: ${stripThinking(last.swipes[last.swipeIndex]?.text ?? '').replace(/\s+/g, ' ').trim()}` : 'Пусто';
 };
 

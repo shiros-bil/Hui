@@ -369,3 +369,15 @@ test('author HTML with scripts/controls goes to the sandboxed frame; plain HTML 
   assert.match(renderMarkdownRaw('<script>go()</script>'), /<script>go\(\)<\/script>/);
   assert.doesNotMatch(renderMarkdown('<script>go()</script><b onclick="x">b</b>'), /<script|onclick/);
 });
+
+test('card music: V3 audio assets, RisuAI additionalAssets, PNG __asset chunks', () => {
+  const ch = cardToCharacter({ spec: 'chara_card_v3', data: { name: 'M', assets: [
+    { type: 'icon', uri: 'ccdefault:' },
+    { type: 'x-risu-asset', uri: 'https://x.com/rain.mp3', name: 'rain.mp3', ext: 'mp3' },
+    { type: 'x-risu-asset', uri: 'https://x.com/pic.png', name: 'pic', ext: 'png' },
+    { type: 'audio', uri: 'data:audio/ogg;base64,AAAA', name: 'theme', ext: 'ogg' },
+    { type: 'x-risu-asset', uri: 'embeded://assets/a.mp3', name: 'a', ext: 'mp3' },
+  ], extensions: { risuai: { additionalAssets: [['bgm.mp3', '__asset:1', 'mp3'], ['img', '__asset:2', 'png']] } } } }, undefined, { 'chara-ext-asset_:1': 'QUJD' });
+  assert.deepEqual(ch.music?.map((t) => [t.name, t.uri]), [['rain', 'https://x.com/rain.mp3'], ['theme', 'data:audio/ogg;base64,AAAA'], ['bgm', 'data:audio/mpeg;base64,QUJD']]);
+  assert.equal(cardToCharacter({ name: 'N' }).music, undefined);
+});

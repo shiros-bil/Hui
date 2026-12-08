@@ -121,7 +121,7 @@ export default function Home() {
             scrollEventThrottle={32}
             renderItem={({ item, index }) => {
               const p = charOf(item);
-              const last = item.messages[item.messages.length - 1];
+              const last = [...item.messages].reverse().find((m) => !m.hidden);
               const text = last ? plain(last.swipes[last.swipeIndex]?.text ?? '') : '';
               return (
                 <FadeIn index={index}>

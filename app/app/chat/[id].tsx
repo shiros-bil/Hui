@@ -6,7 +6,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
-import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendUserMessage, setSwipe, stopGeneration, updateMessage, buildFor } from '../../src/state/engine';
+import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, sendUserMessage, setSwipe, stopGeneration, updateMessage, buildFor } from '../../src/state/engine';
 import { isInteractive, renderMarkdown, renderMarkdownRaw } from '../../src/core/markdown';
 
 const rawCache = new Map<string, string>();
@@ -24,11 +24,12 @@ function when(t: number) {
 }
 import { chatShell } from '../../src/ui/chatHtml';
 import { SmartImage } from '../../src/ui/SmartImage';
-import { musicPlaying, pauseMusic, playChatMusic, resumeMusic, stopMusic, useMusicState } from '../../src/state/music';
+import { chatMusic, musicPlaying, pauseMusic, playChatMusic, resumeMusic, stopMusic, useMusicState } from '../../src/state/music';
 import { Btn, IconBtn, Row, T, useTheme } from '../../src/ui/kit';
 import type { Attachment, Message } from '../../src/core/types';
 import { pickFiles, pickPhotos, takePhoto } from '../../src/state/attachments';
 import { alert } from '../../src/ui/Dialog';
+import { estimateTokens } from '../../src/core/util';
 import { ActionSheet } from '../../src/ui/ActionSheet';
 
 // Typings of react-native-webview lag behind React 19 types; runtime API is unchanged.
@@ -50,6 +51,7 @@ export default function ChatScreen() {
   const [atts, setAtts] = useState<Attachment[]>([]);
   const [attBusy, setAttBusy] = useState(false);
   const sentAtt = useRef(new Set<string>());
+  const aiOk = useRef(false); // card->AI requests confirmed for this chat visit
   const [queued, setQueued] = useState<{ text: string; atts: Attachment[] } | null>(null);
   const lastLen = useRef(-1);
   const [busy, setBusy] = useState(false);
@@ -80,7 +82,7 @@ export default function ChatScreen() {
     if (!ready || !chat) return;
     const gen = isGenerating(chat.id);
     const last = chat.messages[chat.messages.length - 1];
-    const payload = chat.messages.map((m) => {
+    const payload = chat.messages.filter((m) => !m.hidden).map((m) => {
       const raw = m.swipes[m.swipeIndex]?.text ?? '';
       const streaming = gen && m.id === last.id;
       const disp = applyRegex(m.role === 'assistant' ? formatThinking(raw, s.showThinking, streaming) : raw, regex, 'display', m.role === 'user');
@@ -102,9 +104,11 @@ export default function ChatScreen() {
   }, [ready, chat, regex, s.allowHtml, s.allowScripts, s.showThinking, s.showMsgTime, s.showMsgTokens]); // eslint-disable-line
 
   const music = useMusicState();
-  const hasMusic = useStore((st) => !!st.chats.find((x) => x.id === id)?.music?.tracks.length);
+  const musicKey = useStore((st) => { const ch = st.chats.find((x) => x.id === id); return ch ? chatMusic(ch, st.characters).tracks.map((t) => t.id).join() : ''; });
+  const hasMusic = !!musicKey;
   useEffect(() => {
-    const m = useStore.getState().chats.find((x) => x.id === id)?.music;
+    const st = useStore.getState(); const ch = st.chats.find((x) => x.id === id);
+    const m = ch && chatMusic(ch, st.characters);
     if (m?.autoplay && m.tracks.length) playChatMusic(id!, m);
     let wasPlaying = false;
     const sub = AppState.addEventListener('change', (st) => {
@@ -112,7 +116,7 @@ export default function ChatScreen() {
       else if (wasPlaying) resumeMusic();
     });
     return () => { sub.remove(); stopMusic(id); };
-  }, [id, hasMusic]);
+  }, [id, musicKey]);
   if (!chat) return <View style={{ flex: 1, backgroundColor: c.bg }}><Stack.Screen options={{ title: 'Чат' }} /><T>Чат не найден</T></View>;
   const prov = chatProvider(chat);
   const built = buildFor(chat);
@@ -159,6 +163,20 @@ export default function ChatScreen() {
     if (d.type === 'ready') { setReady(true); return; }
     const m = chat.messages.find((x) => x.id === d.id);
     if (d.type === 'link') { const h = String(d.href || ''); if (/^https?:/i.test(h)) alert('Открыть ссылку?', h, [{ text: 'Отмена' }, { text: 'Открыть', onPress: () => Linking.openURL(h) }]); return; }
+    if (d.type === 'ai') {
+      const q = String(d.text || '').trim();
+      if (!q || busy || isGenerating(chat.id)) return;
+      const go = () => { aiOk.current = true; run(sendHiddenPrompt(chat.id, q, tick)); };
+      const st = useStore.getState();
+      if (!st.settings.askHtmlAi || aiOk.current) { go(); return; }
+      const n = estimateTokens(q);
+      alert('Карточка отправит запрос ИИ', `Кнопка в сообщении отправит модели скрытую инструкцию — в чате её не будет видно.\n\nОна тоже расходует контекст: ~${n} ток. на запрос плюс ответ модели.\n\n«${q.length > 300 ? q.slice(0, 300) + '…' : q}»`, [
+        { text: 'Отправить', onPress: go },
+        { text: 'Отправить и больше не показывать', onPress: () => { st.setSettings({ askHtmlAi: false }); go(); } },
+        { text: 'Отклонить', style: 'cancel' },
+      ]);
+      return;
+    }
     if (!m) return;
     if (d.type === 'menu') setMenu(m);
     if (d.type === 'swipe' && !busy) {
@@ -180,7 +198,7 @@ export default function ChatScreen() {
           <T size={11} color={c.dim} numberOfLines={1}>{prov ? (chat.model || prov.model) : 'API не настроен'}</T>
         </View>
       ), headerRight: () => <Row style={{ gap: 0 }}>
-        {chat.music?.tracks.length ? <IconBtn icon={music.playing && music.owner === chat.id ? 'musical-notes' : 'musical-notes-outline'} onPress={() => music.playing && music.owner === chat.id ? pauseMusic() : music.owner === chat.id ? resumeMusic() : playChatMusic(chat.id, chat.music!)} /> : null}
+        {hasMusic ? <IconBtn icon={music.playing && music.owner === chat.id ? 'musical-notes' : 'musical-notes-outline'} onPress={() => music.playing && music.owner === chat.id ? pauseMusic() : music.owner === chat.id ? resumeMusic() : playChatMusic(chat.id, chatMusic(chat, characters))} /> : null}
         <IconBtn icon="eye-outline" onPress={() => router.push(`/context/${chat.id}`)} />
         <IconBtn icon="options-outline" onPress={() => router.push(`/chat-settings/${chat.id}`)} />
       </Row> }} />

@@ -44,7 +44,7 @@ export default function CharacterView() {
       {chats.length > 0 && <FadeIn index={1}>
         <H>Чаты</H>
         {chats.slice(0, 4).map((x) => {
-          const last = x.messages[x.messages.length - 1];
+          const last = [...x.messages].reverse().find((m) => !m.hidden);
           return (
             <Card key={x.id} onPress={() => router.push(`/chat/${x.id}`)} style={{ paddingVertical: 12 }}>
               <T numberOfLines={1} color={c.sub} size={13}>{last ? last.swipes[last.swipeIndex]?.text : '—'}</T>

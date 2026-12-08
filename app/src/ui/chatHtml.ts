@@ -84,6 +84,10 @@ function frameRuntime(nonce: string, frameCss: string, onResize: string) {
     var last=-1;function size(){var r=document.getElementById('r');if(!r)return;var h=Math.ceil(r.getBoundingClientRect().height);if(h!==last){last=h;parent.postMessage({__airp:'h',id:ID,h:h},'*');}}
     document.addEventListener('DOMContentLoaded',function(){size();try{new ResizeObserver(size).observe(document.getElementById('r'))}catch(e){setInterval(size,400)}});
     window.addEventListener('load',size);
+    // Card -> AI: a hidden request, only from a real tap (no auto-send loops).
+    var send=function(t){t=String(t==null?'':t).slice(0,8000);if(!t.trim())return false;var ua=navigator.userActivation;if(ua&&!ua.isActive)return false;parent.postMessage({__airp:'ai',id:ID,text:t},'*');return true;};
+    window.sendToAI=send;window.AIRP={send:send};
+    window.triggerSlash=function(c){var t=String(c||'').replace(/\\|\\s*\\/trigger\\s*$/i,'').replace(/^\\s*\\/(send|sendas\\s+\\S+|sys|gen)\\s+/i,'');return send(t);};
     document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href')||'';if(h.charAt(0)==='#'||/^javascript:/i.test(h))return;e.preventDefault();parent.postMessage({__airp:'link',id:ID,href:h},'*');},true);
   }
   function frameDoc(id,raw){return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+FCSS+'</style><script>('+shim.toString()+')('+JSON.stringify(id)+')<\\/script></head><body><div id="r" class="c">'+raw+'</div></body></html>';}
@@ -97,6 +101,7 @@ function frameRuntime(nonce: string, frameCss: string, onResize: string) {
     var f=document.querySelector('iframe.ifr[data-fid="'+String(d.id).replace(/"/g,'')+'"]');if(!f||e.source!==f.contentWindow)return;
     if(d.__airp==='h'){var near=document.body.scrollHeight-(window.innerHeight+window.scrollY)<140;f.style.height=Math.max(0,Math.min(20000,+d.h||0))+'px';${onResize}}
     else if(d.__airp==='link')post({type:'link',href:String(d.href)});
+    else if(d.__airp==='ai'){var now=Date.now();if(now-(window.__aiT||0)<1500)return;window.__aiT=now;post({type:'ai',id:String(d.id),text:String(d.text||'').slice(0,8000)});}
   });
 `;
 }

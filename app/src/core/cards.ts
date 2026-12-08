@@ -1,5 +1,5 @@
 // Character Card V1/V2/V3 import & export (JSON and PNG with tEXt "chara"/"ccv3" chunks).
-import type { Character } from './types';
+import type { Character, MusicTrack } from './types';
 import { importLorebook, toCharacterBook } from './lorebook';
 import { b64ToUtf8, latin1, utf8ToB64, fromLatin1, bytesToBase64 } from './bytes';
 import { uid } from './util';
@@ -88,15 +88,51 @@ export function blankCharacter(p: Partial<Character> = {}): Character {
   };
 }
 
+// PNG cards (RisuAI) keep embedded files in extra tEXt chunks and point at them with "__asset:N".
+type Chunks = Record<string, string> | undefined;
+function assetUri(uri: unknown, chunks: Chunks, mime: string): string | undefined {
+  if (typeof uri !== 'string') return undefined;
+  const m = /^__asset:(\d+)$/.exec(uri);
+  if (m && chunks) { const b = chunks[`chara-ext-asset_:${m[1]}`] ?? chunks[`chara-ext-asset_${m[1]}`]; return b ? `data:${mime};base64,${b}` : undefined; }
+  if (/^data:application\/octet-stream;base64,/i.test(uri)) return uri.replace(/^data:[^;]*/i, `data:${mime}`);
+  return /^(https?:|data:)/i.test(uri) ? uri : undefined;
+}
+
 /** Chat background from a V3 card: assets[] entry of type "background" (only inline data or http(s) URIs are usable). */
-export function cardBackground(d: any): string | undefined {
+export function cardBackground(d: any, chunks?: Chunks): string | undefined {
   const list = Array.isArray(d?.assets) ? d.assets : [];
-  const a = list.find((x: any) => x?.type === 'background' && typeof x.uri === 'string' && /^(https?:|data:image\/)/i.test(x.uri));
-  return a?.uri;
+  for (const x of list) {
+    if (x?.type !== 'background') continue;
+    const u = assetUri(x.uri, chunks, `image/${String(x.ext || 'png').toLowerCase().replace('jpg', 'jpeg')}`);
+    if (u && /^(https?:|data:image\/)/i.test(u)) return u;
+  }
+  return undefined;
+}
+
+const AUDIO_EXT: Record<string, string> = { mp3: 'audio/mpeg', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/opus', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', weba: 'audio/webm' };
+const extOf = (x: any) => String(x?.ext || (typeof x?.uri === 'string' && !x.uri.startsWith('data:') ? x.uri.split('?')[0].split('.').pop() : '') || '').toLowerCase().replace(/^\./, '');
+
+/** Music from a card: V3 assets[] audio entries (type audio/bgm/music or an audio extension) and RisuAI additionalAssets. */
+export function cardMusic(d: any, chunks?: Chunks): MusicTrack[] {
+  const cand: { name: string; uri: unknown; ext: string; type: string }[] = [];
+  for (const x of Array.isArray(d?.assets) ? d.assets : []) cand.push({ name: String(x?.name ?? ''), uri: x?.uri, ext: extOf(x), type: String(x?.type ?? '').toLowerCase() });
+  const add = d?.extensions?.risuai?.additionalAssets;
+  if (Array.isArray(add)) for (const a of add) if (Array.isArray(a)) cand.push({ name: String(a[0] ?? ''), uri: a[1], ext: String(a[2] ?? '').toLowerCase() || extOf({ uri: a[1] }), type: 'x-risu-asset' });
+  const out: MusicTrack[] = []; const seen = new Set<string>();
+  for (const x of cand) {
+    if (['icon', 'background', 'user_icon', 'emotion'].includes(x.type)) continue;
+    const isData = typeof x.uri === 'string' && /^data:audio\//i.test(x.uri);
+    if (!AUDIO_EXT[x.ext] && !isData && !['audio', 'bgm', 'music'].includes(x.type)) continue;
+    const u = assetUri(x.uri, chunks, AUDIO_EXT[x.ext] ?? 'audio/mpeg');
+    if (!u || (u.startsWith('data:') && !/^data:audio\/[^;]*;base64,/i.test(u)) || seen.has(u)) continue;
+    seen.add(u);
+    out.push({ id: uid(), name: x.name.replace(/\.[a-z0-9]{2,5}$/i, '') || `Трек ${out.length + 1}`, uri: u });
+  }
+  return out;
 }
 
 /** Parse any card JSON (V1 flat, V2 {spec:'chara_card_v2',data}, V3 {spec:'chara_card_v3',data}). */
-export function cardToCharacter(raw: any, avatar?: string): Character {
+export function cardToCharacter(raw: any, avatar?: string, chunks?: Chunks): Character {
   if (raw?.format === 'airp-character' && raw.character) return { ...raw.character, id: uid(), avatar: avatar ?? raw.character.avatar };
   const d = raw?.data && (raw.spec === 'chara_card_v2' || raw.spec === 'chara_card_v3' || raw.data.name) ? raw.data : raw;
   if (!d || typeof d.name !== 'string') throw new Error('Не найдено поле name — это не карточка персонажа');
@@ -104,7 +140,8 @@ export function cardToCharacter(raw: any, avatar?: string): Character {
   return blankCharacter({
     name: d.name,
     avatar,
-    background: cardBackground(d),
+    background: cardBackground(d, chunks),
+    music: (() => { const m = cardMusic(d, chunks); return m.length ? m : undefined; })(),
     shortDescription: d.tagline ?? ext.tagline ?? (d.creator_notes ? String(d.creator_notes).slice(0, 140) : ''),
     description: d.description ?? '',
     personality: d.personality ?? '',
@@ -143,7 +180,9 @@ export function characterToCardV2(c: Character) {
 export function characterToCardV3(c: Character) {
   const v2 = characterToCardV2(c);
   const assets = c.background && /^(https?:|data:image\/)/i.test(c.background) ? [{ type: 'background', uri: c.background, name: 'background', ext: (/^data:image\/(\w+)/.exec(c.background)?.[1] ?? c.background.split('?')[0].split('.').pop() ?? 'png').toLowerCase() }] : undefined;
-  return { spec: 'chara_card_v3', spec_version: '3.0', data: { ...v2.data, ...(assets ? { assets } : {}), group_only_greetings: [], nickname: c.name, creation_date: Math.floor(c.createdAt / 1000), modification_date: Math.floor(c.updatedAt / 1000) } };
+  const music = (c.music ?? []).filter((t) => /^(https?:|data:audio\/)/i.test(t.uri)).map((t) => ({ type: 'audio', uri: t.uri, name: t.name, ext: Object.keys(AUDIO_EXT).find((k) => AUDIO_EXT[k] === /^data:([^;]+)/.exec(t.uri)?.[1]) ?? (t.uri.startsWith('data:') ? 'mp3' : extOf({ uri: t.uri }) || 'mp3') }));
+  const all = [...(assets ?? []), ...music];
+  return { spec: 'chara_card_v3', spec_version: '3.0', data: { ...v2.data, ...(all.length ? { assets: all } : {}), group_only_greetings: [], nickname: c.name, creation_date: Math.floor(c.createdAt / 1000), modification_date: Math.floor(c.updatedAt / 1000) } };
 }
 
 export function characterFromPng(bytes: Uint8Array): Character {
@@ -151,7 +190,7 @@ export function characterFromPng(bytes: Uint8Array): Character {
   const payload = t.ccv3 ?? t.chara;
   if (!payload) throw new Error('В PNG нет метаданных персонажа (chara/ccv3)');
   const json = JSON.parse(b64ToUtf8(payload));
-  return cardToCharacter(json, 'data:image/png;base64,' + bytesToBase64(bytes));
+  return cardToCharacter(json, 'data:image/png;base64,' + bytesToBase64(bytes), t);
 }
 
 export function characterToPng(c: Character, basePng: Uint8Array): Uint8Array {

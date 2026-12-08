@@ -3,7 +3,7 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useSyncExternalStore } from 'react';
-import type { ChatMusic, MusicTrack } from '../core/types';
+import type { Character, Chat, ChatMusic, MusicTrack } from '../core/types';
 import { uid } from '../core/util';
 
 export const DEFAULT_MUSIC: ChatMusic = { tracks: [], volume: 0.5, shuffle: false, autoplay: true };
@@ -17,6 +17,32 @@ let state = { playing: false, track: '' as string, owner: '' };
 const subs = new Set<() => void>();
 const emit = () => { state = { playing: state.playing, track: list[idx]?.name ?? '', owner }; subs.forEach((f) => f()); };
 let modeSet = false;
+
+/** The chat's playlist: the card's own music (unless turned off) followed by the user's tracks. */
+export function chatMusic(chat: Chat, characters: Character[]): ChatMusic {
+  const m = chat.music ?? DEFAULT_MUSIC;
+  const card = chat.cardMusicOff ? [] : chat.characterIds.flatMap((cid) => characters.find((x) => x.id === cid)?.music ?? []);
+  return card.length ? { ...m, tracks: [...card, ...m.tracks] } : m;
+}
+
+// Card music can be an inline data: URI; the player needs a file, so write it once.
+const resolved = new Map<string, string>();
+async function fileUri(t: MusicTrack): Promise<string> {
+  if (!t.uri.startsWith('data:')) return t.uri;
+  const hit = resolved.get(t.id);
+  if (hit) return hit;
+  const mm = /^data:([^;,]*)(;base64)?,/.exec(t.uri);
+  if (!mm || !mm[2]) return t.uri;
+  const ext = ({ 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/flac': 'flac', 'audio/webm': 'webm', 'audio/opus': 'opus' } as Record<string, string>)[mm[1].toLowerCase()] ?? 'mp3';
+  let h = 5381; const body = t.uri.slice(mm[0].length);
+  for (let i = 0; i < body.length; i += Math.max(1, body.length >> 12)) h = ((h * 33) ^ body.charCodeAt(i)) >>> 0;
+  const to = `${DIR}card_${h.toString(36)}_${body.length.toString(36)}.${ext}`;
+  await FileSystem.makeDirectoryAsync(DIR, { intermediates: true }).catch(() => {});
+  const info = await FileSystem.getInfoAsync(to).catch(() => ({ exists: false }));
+  if (!info.exists) await FileSystem.writeAsStringAsync(to, body, { encoding: FileSystem.EncodingType.Base64 });
+  resolved.set(t.id, to);
+  return to;
+}
 
 function load(i: number) {
   if (!player || !list.length) return;
@@ -32,7 +58,10 @@ function load(i: number) {
 export async function playChatMusic(chatId: string, m: ChatMusic, startAt = 0) {
   if (!m.tracks.length) return;
   if (!modeSet) { modeSet = true; await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false, interruptionMode: 'mixWithOthers' } as any).catch(() => {}); }
-  list = m.shuffle ? [...m.tracks].sort(() => Math.random() - 0.5) : m.tracks;
+  const files = await Promise.all(m.tracks.map(async (t) => ({ ...t, uri: await fileUri(t).catch(() => '') })));
+  const ok = files.filter((t) => t.uri && !t.uri.startsWith('data:'));
+  if (!ok.length) return;
+  list = m.shuffle ? [...ok].sort(() => Math.random() - 0.5) : ok;
   owner = chatId;
   if (!player) {
     player = createAudioPlayer(null, { updateInterval: 1000 } as any);

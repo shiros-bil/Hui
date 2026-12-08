@@ -17,7 +17,7 @@ export function builtinRegex(): RegexScript[] {
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark', fontScale: 1, bubbleStyle: 'bubbles', showAvatars: true, allowHtml: true, userName: 'User',
   charsPerToken: 3.5, summarizeEvery: 0, autoTrim: true, chubNsfw: false, opencodeUsageUrl: '', promptCache: true,
-  autoTranslate: true, showThinking: false, confirmDelete: true, allowScripts: true, showMsgTime: false, showMsgTokens: false, blurNsfw: true, upscaleImages: true,
+  autoTranslate: true, showThinking: false, confirmDelete: true, allowScripts: true, askHtmlAi: true, showMsgTime: false, showMsgTokens: false, blurNsfw: true, upscaleImages: true,
 };
 
 type Coll = 'characters' | 'personas' | 'lorebooks' | 'presets' | 'providers' | 'chats' | 'regex';
