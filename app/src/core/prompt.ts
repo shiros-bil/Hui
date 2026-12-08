@@ -125,12 +125,16 @@ export function stripThinking(t: string): string {
 /** For display: hide reasoning, or turn it into a collapsed <details> block. */
 export function formatThinking(t: string, show: boolean, streaming = false): string {
   if (!/<(think|thinking|reasoning)>/i.test(t)) return t;
-  // Hidden thinking, unless it's all there is (e.g. the token limit ran out mid-reasoning): then show it.
-  if (!show && (streaming || stripThinking(t).trim())) return stripThinking(t);
   const box = (body: string, open: boolean) => `<details class="think"${open ? ' open' : ''}><summary>Мысли модели</summary>\n\n${body.trim()}\n\n</details>\n\n`;
+  // While the model is still thinking (block not closed yet), the thoughts are streamed live in an open box, even
+  // when thinking is hidden in settings; it collapses (or disappears) as soon as the answer itself starts.
+  const live = (body: string) => `<details class="think live" open><summary>Думает</summary>\n<div class="thb">\n\n${body.trim() || '…'}\n\n</div>\n</details>\n\n`;
+  const thinkingNow = streaming && /<(think|thinking|reasoning)>(?![\s\S]*<\/(think|thinking|reasoning)>)/i.test(t);
+  // Hidden thinking, unless it's all there is (e.g. the token limit ran out mid-reasoning): then show it.
+  if (!show && !thinkingNow && (streaming || stripThinking(t).trim())) return stripThinking(t);
   return t
-    .replace(/<(think|thinking|reasoning)>([\s\S]*?)<\/\1>\s*/gi, (_m, _tag, body) => box(body, false))
-    .replace(/<(think|thinking|reasoning)>([\s\S]*)$/i, (_m, _tag, body) => box(body, streaming));
+    .replace(/<(think|thinking|reasoning)>([\s\S]*?)<\/\1>\s*/gi, (_m, _tag, body) => (show ? box(body, false) : ''))
+    .replace(/<(think|thinking|reasoning)>([\s\S]*)$/i, (_m, _tag, body) => (streaming ? live(body) : box(body, false)));
 }
 
 export function applyRegex(text: string, scripts: RegexScript[], where: 'user' | 'ai' | 'display' | 'prompt', isUser: boolean): string {

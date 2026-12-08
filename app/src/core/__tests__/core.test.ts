@@ -457,3 +457,10 @@ test('thinking budget: request bodies per API and fallback when refused', async 
   assert.equal(r.text, 'OK');
   assert.deepEqual(bodies.map((b) => b.reasoning_effort), ['none', 'low', undefined]);
 });
+
+test('formatThinking streams live thoughts until the answer starts', async () => {
+  const { formatThinking } = await import('../prompt');
+  assert.match(formatThinking('<think>hmm', false, true), /class="think live" open/);
+  assert.equal(formatThinking('<think>hmm</think>\n\nHi', false, true), 'Hi');
+  assert.match(formatThinking('<think>hmm</think>\n\nHi', true, false), /<details class="think"><summary>/);
+});

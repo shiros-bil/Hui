@@ -371,11 +371,13 @@ export function buildGeminiBody(cfg: ProviderConfig, req: ChatRequest) {
   if (p.frequencyPenalty) generationConfig.frequencyPenalty = p.frequencyPenalty;
   if (p.presencePenalty) generationConfig.presencePenalty = p.presencePenalty;
   const lvl = reasoningOf(cfg, req);
+  // Thinking models: ask for thought summaries so they can be shown live.
+  if (/gemini-(2\.5|[3-9])|thinking/i.test(req.model) && lvl !== 'off' && req.reasoningStage !== 2) generationConfig.thinkingConfig = { includeThoughts: true };
   if (lvl !== 'auto') {
-    if (req.reasoningStage) generationConfig.thinkingConfig = { thinkingLevel: lvl === 'high' || lvl === 'medium' ? 'high' : 'low' }; // Gemini 3
+    if (req.reasoningStage) generationConfig.thinkingConfig = { ...(generationConfig.thinkingConfig ?? {}), thinkingLevel: lvl === 'high' || lvl === 'medium' ? 'high' : 'low' }; // Gemini 3
     else {
       const budget = lvl === 'off' ? 0 : THINK_BUDGET[lvl];
-      generationConfig.thinkingConfig = { thinkingBudget: budget };
+      generationConfig.thinkingConfig = { ...(generationConfig.thinkingConfig ?? {}), thinkingBudget: budget };
       generationConfig.maxOutputTokens = p.maxTokens + budget; // thinking counts toward the output limit
     }
   }
@@ -391,20 +393,28 @@ const geminiAdapter: Adapter = {
     const res = await f(url, { method: 'POST', headers: { ...baseHeaders(cfg), 'x-goog-api-key': key }, body: JSON.stringify(buildGeminiBody(cfg, req)), signal: req.signal });
     await ensureOk(res);
     const h = headersToObj(res.headers);
-    const pick = (j: any) => (j.candidates?.[0]?.content?.parts ?? []).map((x: any) => x.text ?? '').join('');
+    const parts = (j: any): any[] => j.candidates?.[0]?.content?.parts ?? [];
+    const pick = (j: any) => parts(j).filter((x: any) => !x.thought).map((x: any) => x.text ?? '').join('');
+    const thoughts = (j: any) => parts(j).filter((x: any) => x.thought).map((x: any) => x.text ?? '').join('');
     if (!req.stream) {
       const j = await res.json();
-      return { text: pick(j), promptTokens: j.usageMetadata?.promptTokenCount, completionTokens: j.usageMetadata?.candidatesTokenCount, cachedTokens: j.usageMetadata?.cachedContentTokenCount, headers: h, finishReason: j.candidates?.[0]?.finishReason };
+      const th = thoughts(j);
+      return { text: (th ? `<think>${th}</think>\n\n` : '') + pick(j), promptTokens: j.usageMetadata?.promptTokenCount, completionTokens: j.usageMetadata?.candidatesTokenCount, cachedTokens: j.usageMetadata?.cachedContentTokenCount, headers: h, finishReason: j.candidates?.[0]?.finishReason };
     }
     let text = '', pt: number | undefined, ct: number | undefined, fr: string | undefined, cached: number | undefined;
+    let thinking = false;
     for await (const data of sseEvents(res)) {
       const j = safeJson<any>(data, null);
       if (!j) continue;
-      const d = pick(j);
+      const th = thoughts(j);
+      if (th) { const add = (thinking ? '' : '<think>') + th; thinking = true; text += add; req.onToken?.(add, text); }
+      let d = pick(j);
+      if (d && thinking) { d = '</think>\n\n' + d; thinking = false; }
       if (j.usageMetadata) { pt = j.usageMetadata.promptTokenCount; ct = j.usageMetadata.candidatesTokenCount; cached = j.usageMetadata.cachedContentTokenCount; }
       if (j.candidates?.[0]?.finishReason) fr = j.candidates[0].finishReason;
       if (d) { text += d; req.onToken?.(d, text); }
     }
+    if (thinking) text += '</think>';
     if (!text && rawOf(res)) { const j = safeJson<any>(rawOf(res).trim(), null); throw new ApiError(500, j?.error?.message ?? ('Непонятный ответ сервера: ' + rawOf(res).trim().slice(0, 300)), 'other'); }
     if (!text) throw new ApiError(500, `Модель вернула пустой ответ${fr ? ` (${fr})` : ''}.`, 'other');
     return { text, promptTokens: pt, completionTokens: ct, cachedTokens: cached, headers: h, finishReason: fr };

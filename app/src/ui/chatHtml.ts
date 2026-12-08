@@ -48,6 +48,10 @@ ${clrCss(c)}
 .c details.think>summary{cursor:pointer;font-weight:600;color:${c.dim};list-style:none}
 .c details.think>summary::before{content:"◆ ";font-size:.8em}
 .c details.think[open]>summary{margin-bottom:.4em}
+.c details.think.live{border-color:${c.sub}55}
+.c details.think.live>summary::after{content:"";display:inline-block;width:1.2em;text-align:left;animation:thd 1.2s steps(4) infinite}
+@keyframes thd{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+.c details.think.live .thb{max-height:38vh;overflow-y:auto;overscroll-behavior:contain}
 .c table{border-collapse:collapse;display:block;overflow:auto;max-width:100%}
 .c th,.c td{border:1px solid ${c.border};padding:4px 8px}
 .c hr{border:none;border-top:1px solid ${c.border}}
@@ -169,6 +173,8 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
     });
     Array.prototype.slice.call(list.children).forEach(function(c){if(!ids[c.id.slice(2)]) list.removeChild(c);});
     // Only jump when asked (opening the chat, sending a message) — never follow the stream on its own.
+    // Live thoughts follow their own end (the box scrolls, the chat doesn't).
+    Array.prototype.forEach.call(document.querySelectorAll('.think.live .thb'),function(t){t.scrollTop=t.scrollHeight;});
     if(scroll) window.scrollTo(0,document.body.scrollHeight);
     updDown();
   };
