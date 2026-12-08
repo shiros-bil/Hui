@@ -240,6 +240,7 @@ export interface AppSettings {
   autoTranslate: boolean; // Google Translate of imported cards / Chub catalog into the phone language
   showThinking: boolean; // show model reasoning (<think>) collapsed in chat
   confirmDelete: boolean; // ask before deleting characters / chats
+  allowScripts: boolean; // run author HTML/CSS/JS (menus, panels) in a sandboxed frame
   showMsgTime: boolean; // time under each chat message
   showMsgTokens: boolean; // token count under each chat message
   blurNsfw: boolean; // blur 18+ covers in the Chub catalog

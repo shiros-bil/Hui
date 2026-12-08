@@ -7,7 +7,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
 import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendUserMessage, setSwipe, stopGeneration, updateMessage, buildFor } from '../../src/state/engine';
-import { renderMarkdown } from '../../src/core/markdown';
+import { isInteractive, renderMarkdown, renderMarkdownRaw } from '../../src/core/markdown';
+
+const rawCache = new Map<string, string>();
+function frameCache(src: string) {
+  let h = rawCache.get(src);
+  if (h === undefined) { h = renderMarkdownRaw(src); if (rawCache.size > 300) rawCache.clear(); rawCache.set(src, h); }
+  return h;
+}
 import { applyRegex, formatThinking, stripThinking } from '../../src/core/prompt';
 
 function when(t: number) {
@@ -80,18 +87,19 @@ export default function ChatScreen() {
       const key = `${s.allowHtml ? 1 : 0}|${disp}`;
       let html = htmlCache.get(key);
       if (html === undefined) { html = renderMarkdown(disp, s.allowHtml); if (htmlCache.size > 2000) htmlCache.clear(); htmlCache.set(key, html); }
+      const frame = !streaming && s.allowHtml && s.allowScripts && m.role === 'assistant' && isInteractive(disp) ? frameCache(disp) : undefined;
       let att: string | undefined;
       if (m.attachments?.length && !sentAtt.current.has(m.id)) { sentAtt.current.add(m.id); att = attHtml(m.attachments); }
       const sw = m.swipes[m.swipeIndex];
       const meta = streaming ? '' : [s.showMsgTime ? when(m.role === 'assistant' ? sw?.createdAt ?? m.createdAt : m.createdAt) : '', s.showMsgTokens ? `${sw?.tokens ?? Math.ceil(stripThinking(raw).length / s.charsPerToken)} ток.` : ''].filter(Boolean).join(' · ');
-      return { id: m.id, role: m.role, name: m.name, html, meta, ...(att !== undefined ? { att } : {}), si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, avatarKey: m.role === 'user' ? 'user' : m.characterId };
+      return { id: m.id, role: m.role, name: m.name, html: frame !== undefined ? '' : html, ...(frame !== undefined ? { frame } : {}), meta, ...(att !== undefined ? { att } : {}), si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, avatarKey: m.role === 'user' ? 'user' : m.characterId };
     });
     // Scroll only on open and when the user's own message appears — not while the reply streams.
     const fresh = chat.messages.slice(Math.max(0, lastLen.current)).some((m) => m.role === 'user');
     const scroll = lastLen.current < 0 || (chat.messages.length > lastLen.current && fresh);
     lastLen.current = chat.messages.length;
     web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)},${scroll});true;`);
-  }, [ready, chat, regex, s.allowHtml, s.showThinking, s.showMsgTime, s.showMsgTokens]); // eslint-disable-line
+  }, [ready, chat, regex, s.allowHtml, s.allowScripts, s.showThinking, s.showMsgTime, s.showMsgTokens]); // eslint-disable-line
 
   const music = useMusicState();
   const hasMusic = useStore((st) => !!st.chats.find((x) => x.id === id)?.music?.tracks.length);
@@ -147,6 +155,7 @@ export default function ChatScreen() {
   const onMsg = (e: any) => {
     let d: any;
     try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
+    if (d?.t !== NONCE) return; // only our page script knows the token (author frames are sandboxed)
     if (d.type === 'ready') { setReady(true); return; }
     const m = chat.messages.find((x) => x.id === d.id);
     if (d.type === 'link') { const h = String(d.href || ''); if (/^https?:/i.test(h)) alert('Открыть ссылку?', h, [{ text: 'Отмена' }, { text: 'Открыть', onPress: () => Linking.openURL(h) }]); return; }

@@ -1,6 +1,7 @@
-// Isolated transcript document for the WebView. Message HTML is pre-sanitized on the RN side; the CSP additionally
-// forbids any script without our nonce, any network fetch/XHR, frames and forms. The page has no access to keys or storage
-// of the app: it only receives rendered HTML and posts back {type, id} UI events.
+// Isolated transcript document for the WebView. Message HTML is pre-sanitized on the RN side; the CSP forbids any
+// network fetch/XHR and forms. Author HTML/CSS/JS (interactive menus, status panels) is rendered in sandboxed srcdoc
+// frames with an opaque origin: no access to this page, storage, network or the app bridge, whose messages carry a
+// token only this page's script knows. The page only receives rendered HTML and posts back {type, id, t} UI events.
 import type { Theme } from './kit';
 
 /** Palette for /color/…/color/ text, tuned per theme for contrast. */
@@ -14,13 +15,7 @@ function clrCss(c: { bg: string }) {
 
 export function chatShell(c: Theme, fontScale: number, bubbles: boolean, nonce: string, customCss: string) {
   const fs = Math.round(15 * fontScale);
-  return `<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; media-src https:; style-src 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net data:; script-src 'nonce-${nonce}' https://cdn.jsdelivr.net; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css">
-<style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  const css = `*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;background:${c.bg};color:${c.text};font:${fs}px/1.55 -apple-system,Roboto,"Segoe UI",sans-serif;overflow-wrap:anywhere}
 #list{padding:14px 16px 28px}
 .m{margin:0 0 22px;animation:in .25s cubic-bezier(.2,.8,.2,1)}
@@ -71,14 +66,49 @@ ${clrCss(c)}
 .cursor::after{content:"▍";animation:blink 1s infinite;color:${c.sub}}
 @keyframes blink{50%{opacity:0}}
 .pin{font-size:.85em}
-${customCss}
+.c iframe.ifr{display:block;width:100%;border:0;height:24px;background:transparent;overflow:hidden}
+`;
+  // Base look for author HTML frames: same fonts/colors as a message, transparent page.
+  const frameCss = css + 'html,body{background:transparent!important;overflow:hidden}#r{display:flow-root}';
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data: blob:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://code.jquery.com; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css">
+<style>
+${css}${customCss}
 </style></head><body><div id="list"></div><div id="down" aria-label="down">↓</div>
 <script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/highlight.min.js"></script>
 <script nonce="${nonce}">
 (function(){
   var list=document.getElementById('list'), avatars={}, cache={}, shapes={}, atts={};
-  function post(o){window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify(o));}
+  var TOKEN=${JSON.stringify(nonce)};
+  function post(o){o.t=TOKEN;window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify(o));}
+  // Author HTML/CSS/JS runs in a sandboxed frame (own opaque origin: no access to this page, the app bridge token,
+  // storage or network). The frame only reports its height and asks to open links.
+  var FCSS=${JSON.stringify(frameCss).replace(/</g, '\\u003c')};
+  function shim(ID){
+    var mem={},st={getItem:function(k){return Object.prototype.hasOwnProperty.call(mem,k)?mem[k]:null},setItem:function(k,v){mem[k]=String(v)},removeItem:function(k){delete mem[k]},clear:function(){mem={}},key:function(i){return Object.keys(mem)[i]||null}};
+    Object.defineProperty(st,'length',{get:function(){return Object.keys(mem).length}});
+    try{window.localStorage.length}catch(e){try{Object.defineProperty(window,'localStorage',{value:st,configurable:true});Object.defineProperty(window,'sessionStorage',{value:st,configurable:true})}catch(_){}}
+    var last=-1;function size(){var r=document.getElementById('r');if(!r)return;var h=Math.ceil(r.getBoundingClientRect().height);if(h!==last){last=h;parent.postMessage({__airp:'h',id:ID,h:h},'*');}}
+    document.addEventListener('DOMContentLoaded',function(){size();try{new ResizeObserver(size).observe(document.getElementById('r'))}catch(e){setInterval(size,400)}});
+    window.addEventListener('load',size);
+    document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a)return;var h=a.getAttribute('href')||'';if(h.charAt(0)==='#'||/^javascript:/i.test(h))return;e.preventDefault();parent.postMessage({__airp:'link',id:ID,href:h},'*');},true);
+  }
+  function frameDoc(id,raw){return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+FCSS+'</style><script>('+shim.toString()+')('+JSON.stringify(id)+')<\\/script></head><body><div id="r" class="c">'+raw+'</div></body></html>';}
+  function fillC(cc,m){
+    if(m.frame==null){cc.innerHTML=m.html;return;}
+    cc.innerHTML='';var f=document.createElement('iframe');f.className='ifr';f.setAttribute('sandbox','allow-scripts');f.setAttribute('scrolling','no');f.setAttribute('loading','eager');
+    f.srcdoc=frameDoc(m.id,m.frame);cc.appendChild(f);
+  }
+  window.addEventListener('message',function(e){
+    var d=e.data;if(!d||typeof d!=='object'||!d.__airp)return;
+    var el=document.getElementById('m-'+d.id);var f=el&&el.querySelector('iframe.ifr');if(!f||e.source!==f.contentWindow)return;
+    if(d.__airp==='h'){var near=document.body.scrollHeight-(window.innerHeight+window.scrollY)<140;f.style.height=Math.max(0,Math.min(20000,+d.h||0))+'px';if(near)window.scrollTo(0,document.body.scrollHeight);updDown();}
+    else if(d.__airp==='link')post({type:'link',href:String(d.href)});
+  });
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]});}
   function enhance(el){
     if(window.hljs) el.querySelectorAll('pre code').forEach(function(b){try{hljs.highlightElement(b)}catch(e){}});
@@ -96,6 +126,7 @@ ${customCss}
     var ah=atts[m.id]?'<div class="atts">'+atts[m.id]+'</div>':'';
     if(m.role==='user') d.innerHTML=ah+(m.html.trim()?'<div class="b"><div class="c">'+m.html+'</div></div>':'')+(flags?'<div class="n" style="margin:4px 4px 0">'+flags+'</div>':'')+ft;
     else d.innerHTML='<div class="n">'+avh+'<span>'+esc(m.name)+'</span>'+flags+'</div><div class="b"><div class="c'+(m.streaming?' cursor':'')+'">'+m.html+'</div></div>'+ft;
+    if(m.frame!=null){var c0=d.querySelector('.c');if(c0)fillC(c0,m);}
     enhance(d);
     return d;
   }
@@ -104,12 +135,12 @@ ${customCss}
     var ids={};
     msgs.forEach(function(m,i){
       ids[m.id]=1;
-      var key=m.html+'|'+m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe;
+      var key=m.html+'|'+(m.frame==null?'':'F'+m.frame)+'|'+m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe;
       var shape=m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.att!==undefined?'a':'')+'|'+(m.meta||'');
       var ex=document.getElementById('m-'+m.id);
       if(ex&&cache[m.id]===key&&ex===list.children[i]) return;
       // Only the text changed (streaming): update it in place, no node swap → no flicker, avatar not reloaded.
-      if(ex&&ex===list.children[i]&&shapes[m.id]===shape){var cc=ex.querySelector('.c');if(cc){cc.innerHTML=m.html;cache[m.id]=key;if(!m.streaming)enhance(cc);return;}}
+      if(ex&&ex===list.children[i]&&shapes[m.id]===shape){var cc=ex.querySelector('.c');if(cc){fillC(cc,m);cache[m.id]=key;if(!m.streaming)enhance(cc);return;}}
       cache[m.id]=key;shapes[m.id]=shape;
       var n=node(m);
       if(ex) list.replaceChild(n,ex); else if(list.children[i]) list.insertBefore(n,list.children[i]); else list.appendChild(n);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { activateLore, importLorebook, exportLorebookST, newEntry, newLorebook } from '../lorebook';
 import { blankCharacter, characterFromPng, characterToPng, cardToCharacter, BLANK_PNG_B64, readPngText } from '../cards';
 import { base64ToBytes, b64ToUtf8, utf8ToB64 } from '../bytes';
-import { renderMarkdown } from '../markdown';
+import { renderMarkdown, isInteractive, renderMarkdownRaw } from '../markdown';
 import { buildPrompt, defaultPreset, pickSpeaker } from '../prompt';
 import { buildOpenAIBody, buildAnthropicBody, newProvider, sessionHeaders, formatFor, sseEvents, runChat, DEFAULT_PARAMS, ApiError } from '../providers';
 import { windowsFromHeaders, windowsFromUsageJson } from '../opencode';
@@ -359,4 +359,13 @@ test('V3 card background asset round-trips; media links render inline', () => {
   const html = renderMarkdown('see https://x.com/a.gif and https://x.com/v.mp4.');
   assert.match(html, /<img class="media" src="https:\/\/x.com\/a.gif"/);
   assert.match(html, /<video class="media" src="https:\/\/x.com\/v.mp4" controls/);
+});
+
+test('author HTML with scripts/controls goes to the sandboxed frame; plain HTML stays sanitized', () => {
+  assert.equal(isInteractive('<div onclick="x()">a</div>'), true);
+  assert.equal(isInteractive('<style>.a{}</style>hi'), true);
+  assert.equal(isInteractive('Use `<script>` tags like this'), false);
+  assert.equal(isInteractive('<b style="color:red">hi</b> *ok*'), false);
+  assert.match(renderMarkdownRaw('<script>go()</script>'), /<script>go\(\)<\/script>/);
+  assert.doesNotMatch(renderMarkdown('<script>go()</script><b onclick="x">b</b>'), /<script|onclick/);
 });

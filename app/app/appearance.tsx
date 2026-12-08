@@ -90,7 +90,8 @@ export default function Appearance() {
         <Toggle label="Время сообщений" hint="Время отправки под каждым сообщением" value={s.showMsgTime} onChange={(v) => set({ showMsgTime: v })} />
         <Toggle label="Токены сообщений" hint="Сколько токенов в каждом сообщении" value={s.showMsgTokens} onChange={(v) => set({ showMsgTokens: v })} />
         <Toggle label="Мысли модели" hint="Размышления reasoning-моделей свёрнутым блоком над ответом" value={s.showThinking} onChange={(v) => set({ showThinking: v })} />
-        <Toggle label="HTML/CSS в сообщениях" hint="Всегда санитизируется: скрипты и обработчики событий запрещены" value={s.allowHtml} onChange={(v) => set({ allowHtml: v })} />
+        <Toggle label="HTML/CSS в сообщениях" hint="Оформление от авторов карточек: цвета, блоки, таблицы, картинки" value={s.allowHtml} onChange={(v) => set({ allowHtml: v })} />
+        {s.allowHtml && <Toggle label="Интерактивные элементы (JS)" hint="Меню, вкладки, кнопки, панели статуса из карточек. Работают в изолированной песочнице: без доступа к приложению, ключам и интернету" value={s.allowScripts} onChange={(v) => set({ allowScripts: v })} />}
       </Group>
 
       <H>Картинки</H>

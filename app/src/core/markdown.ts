@@ -102,6 +102,17 @@ const sanitizer = new FilterXSS({
 
 export function sanitizeHtml(html: string): string { return sanitizer.process(html); }
 
+/** Does this message carry author HTML that needs scripts/styles/controls (menus, tabs, status panels…)? */
+export function isInteractive(src: string): boolean {
+  const s = src.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
+  return /<script[\s>]|<style[\s>]|<(button|input|select|textarea|canvas|svg|form)\b|\son[a-z]+\s*=\s*["']/i.test(s);
+}
+
+/** Markdown → HTML WITHOUT sanitizing. Only for the sandboxed author frame (scripts there cannot reach the app). */
+export function renderMarkdownRaw(src: string): string {
+  return marked.parse(src, { async: false }) as string;
+}
+
 export function renderMarkdown(src: string, allowHtml = true): string {
   const html = (allowHtml ? marked : markedNoHtml).parse(src, { async: false }) as string;
   return sanitizeHtml(html);
