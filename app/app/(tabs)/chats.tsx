@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, Stack } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { Avatar, Card, Empty, FadeIn, Field, IconBtn, Row, T, animateLayout, useTheme } from '../../src/ui/kit';
-import { DyingRow, ShatterImage } from '../../src/ui/Shatter';
+import { DyingRow } from '../../src/ui/Shatter';
 import { confirmDelete } from '../../src/state/characterActions';
 import { stripThinking } from '../../src/core/prompt';
 import type { Chat } from '../../src/core/types';
@@ -21,8 +21,8 @@ function ChatRow({ ch, hit, avatar, name, nested }: { ch: Chat; hit?: string; av
   return (
     <DyingRow dying={dying} onDone={() => { animateLayout(); useStore.getState().del('chats', ch.id); }}>
       <Pressable disabled={dying} onPress={() => router.push(`/chat/${ch.id}`)} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: nested ? 6 : 12, borderRadius: 14, backgroundColor: pressed ? c.card2 : nested ? 'transparent' : c.card, borderWidth: nested ? 0 : 1, borderColor: c.border, marginBottom: nested ? 2 : 10 })}>
-        {dying ? <ShatterImage uri={avatar} size={nested ? 34 : 46} /> : <Avatar uri={avatar} name={name} size={nested ? 34 : 46} />}
-        <View style={{ flex: 1, opacity: dying ? 0.4 : 1 }}>
+        <Avatar uri={avatar} name={name} size={nested ? 34 : 46} />
+        <View style={{ flex: 1 }}>
           <T bold size={nested ? 14 : 15} numberOfLines={1}>{ch.characterIds.length > 1 ? '👥 ' : ''}{ch.branchOf ? '⑂ ' : ''}{ch.title}</T>
           <T color={c.sub} size={12} numberOfLines={2}>{hit || preview(ch)}</T>
           <T color={c.dim} size={10}>{new Date(ch.updatedAt).toLocaleString()} · {ch.messages.length} сообщ.</T>

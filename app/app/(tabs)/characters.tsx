@@ -5,7 +5,7 @@ import { router, Stack } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { Avatar, Btn, Card, Chip, Empty, FadeIn, Field, IconBtn, Row, T, animateLayout, useTheme, STAR } from '../../src/ui/kit';
 import { ActionSheet } from '../../src/ui/ActionSheet';
-import { DyingRow, ShatterImage } from '../../src/ui/Shatter';
+import { DyingRow } from '../../src/ui/Shatter';
 import { confirmDelete, duplicateCharacter, exportCharacter } from '../../src/state/characterActions';
 import type { Character } from '../../src/core/types';
 import { pickFile } from '../../src/ui/files';
@@ -79,8 +79,8 @@ function CharRow({ item, index, onMenu }: { item: Character; index: number; onMe
     <FadeIn index={index}><DyingRow dying={dying} onDone={() => { animateLayout(); useStore.getState().del('characters', item.id); }}>
       <Card onPress={dying ? undefined : () => router.push(`/character/${item.id}`)}>
         <Row>
-          {dying ? <ShatterImage uri={item.avatar} size={52} /> : <Avatar uri={item.avatar} name={item.name} size={52} />}
-          <View style={{ flex: 1, opacity: dying ? 0.4 : 1 }}>
+          <Avatar uri={item.avatar} name={item.name} size={52} />
+          <View style={{ flex: 1 }}>
             <T bold numberOfLines={1}>{item.favorite ? <T color={STAR}>★ </T> : null}{item.name}</T>
             <T color={c.sub} size={13} numberOfLines={2}>{item.shortDescription || item.description}</T>
             {item.tags.length > 0 && <T color={c.dim} size={11} numberOfLines={1}>{item.tags.join(' · ')}</T>}
