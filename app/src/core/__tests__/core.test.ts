@@ -464,3 +464,12 @@ test('formatThinking streams live thoughts until the answer starts', async () =>
   assert.equal(formatThinking('<think>hmm</think>\n\nHi', false, true), 'Hi');
   assert.match(formatThinking('<think>hmm</think>\n\nHi', true, false), /<details class="think"><summary>/);
 });
+
+test('fixMarkup repairs Markdown broken by the translator', async () => {
+  const { fixMarkup, protect } = await import('../translate');
+  assert.equal(fixMarkup('* Она улыбнулась. * « Привет , друг ! »'), '*Она улыбнулась.* «Привет, друг!»');
+  assert.equal(fixMarkup('** Жирный ** и || секрет ||'), '**Жирный** и ||секрет||');
+  assert.equal(fixMarkup('* пункт с *курсивом*'), '* пункт с *курсивом*');
+  assert.equal(fixMarkup('2 * 3 * 4'), '2 * 3 * 4');
+  assert.equal(protect('/red/ вау /red/').text, '[[0]] вау [[1]]');
+});

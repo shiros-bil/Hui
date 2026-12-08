@@ -34,11 +34,29 @@ export function isMostlyCyrillic(s: string): boolean {
 }
 
 // Code, styles and scripts are kept whole; then macros and single tags.
-const PROTECT = /```[\s\S]*?```|`[^`\n]+`|<(style|script|svg)\b[\s\S]*?<\/\1\s*>|\{\{[^}]+\}\}|<START>|<\/?[a-zA-Z][^>]*>/gi;
+const PROTECT = /\/(?:red|blue|green|yellow|purple)\/|```[\s\S]*?```|`[^`\n]+`|<(style|script|svg)\b[\s\S]*?<\/\1\s*>|\{\{[^}]+\}\}|<START>|<\/?[a-zA-Z][^>]*>/gi;
 
 export function protect(text: string): { text: string; tokens: string[] } {
   const tokens: string[] = [];
   return { text: text.replace(PROTECT, (m) => `[[${tokens.push(m) - 1}]]`), tokens };
+}
+
+/**
+ * Google breaks Markdown around translated text: "* текст *", "** жирный **", "« цитата »", "|| спойлер ||".
+ * Pull the markers back onto the words; list bullets ("* пункт") are left alone.
+ */
+export function fixMarkup(text: string): string {
+  return text.split('\n').map((line) => {
+    let bullet = /^(\s*(?:[*+-]|\d+[.)])\s+)/.exec(line)?.[1] ?? '';
+    // "* Она улыбнулась. *" is broken italics, not a list item: the rest of the line closes it.
+    if (/^\s*\*\s/.test(bullet) && ((line.slice(bullet.length).match(/\*/g) ?? []).length % 2 === 1)) bullet = '';
+    let t = line.slice(bullet.length);
+    t = t.replace(/(\*{1,3}|~~|\|\|)[ \t]*([^*~|\n]*?[^*~|\s])[ \t]*\1(?!\*)/g, (m, mk, body) => (/\p{L}/u.test(body) ? mk + body + mk : m));
+    t = t.replace(/«[ \t]+/g, '«').replace(/[ \t]+»/g, '»').replace(/“[ \t]+/g, '“').replace(/[ \t]+”/g, '”');
+    t = t.replace(/"[ \t]*([^"\n]*?[^"\s])[ \t]*"/g, '"$1"');
+    t = t.replace(/([\p{L}\d*»”"])[ \t]+([.,!?;:…])/gu, '$1$2');
+    return bullet + t;
+  }).join('\n');
 }
 
 export function restore(text: string, tokens: string[]): string {
@@ -141,7 +159,7 @@ export async function translateMany(texts: string[], f: FetchFn, target = 'ru'):
   const done = pieces.length ? await rawMany(pieces, f, target) : [];
   return plan.map((p, n) => {
     if (p.parts.length === 1 && p.parts[0].idx === -1 && !p.tokens.length) return texts[n];
-    return restore(p.parts.map((x) => (x.idx < 0 ? x.raw : x.lead + done[x.idx].trim() + x.trail)).join(''), p.tokens);
+    return restore(p.parts.map((x) => (x.idx < 0 ? x.raw : x.lead + fixMarkup(done[x.idx].trim()) + x.trail)).join(''), p.tokens);
   });
 }
 
@@ -211,6 +229,6 @@ export async function translateMessage(text: string, f: FetchFn, target = 'ru'):
     map.push({ i, parts, lead, trail });
   }
   const done = await rawMany(pieces, f, target);
-  for (const m of map) lines[m.i] = m.lead + m.parts.map((k) => done[k].trim()).join(' ') + m.trail;
+  for (const m of map) lines[m.i] = m.lead + fixMarkup(m.parts.map((k) => done[k].trim()).join(' ')) + m.trail;
   return restore(lines.join(''), tokens);
 }
