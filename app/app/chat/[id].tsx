@@ -7,12 +7,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
 import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, sendUserMessage, setSwipe, stopGeneration, updateMessage, buildFor } from '../../src/state/engine';
-import { isInteractive, renderMarkdown, renderMarkdownRaw } from '../../src/core/markdown';
+import { needsFrame, renderFrameHtml, renderMarkdown } from '../../src/core/markdown';
 
 const rawCache = new Map<string, string>();
-function frameCache(src: string) {
-  let h = rawCache.get(src);
-  if (h === undefined) { h = renderMarkdownRaw(src); if (rawCache.size > 300) rawCache.clear(); rawCache.set(src, h); }
+function frameCache(src: string, scripts: boolean) {
+  const k = (scripts ? '1' : '0') + src;
+  let h = rawCache.get(k);
+  if (h === undefined) { h = renderFrameHtml(src, scripts); if (rawCache.size > 300) rawCache.clear(); rawCache.set(k, h); }
   return h;
 }
 import { applyRegex, formatThinking, stripThinking } from '../../src/core/prompt';
@@ -89,7 +90,7 @@ export default function ChatScreen() {
       const key = `${s.allowHtml ? 1 : 0}|${disp}`;
       let html = htmlCache.get(key);
       if (html === undefined) { html = renderMarkdown(disp, s.allowHtml); if (htmlCache.size > 2000) htmlCache.clear(); htmlCache.set(key, html); }
-      const frame = !streaming && s.allowHtml && s.allowScripts && m.role === 'assistant' && isInteractive(disp) ? frameCache(disp) : undefined;
+      const frame = !streaming && s.allowHtml && needsFrame(disp) ? frameCache(disp, s.allowScripts && m.role === 'assistant') : undefined;
       let att: string | undefined;
       if (m.attachments?.length && !sentAtt.current.has(m.id)) { sentAtt.current.add(m.id); att = attHtml(m.attachments); }
       const sw = m.swipes[m.swipeIndex];
@@ -218,6 +219,9 @@ export default function ChatScreen() {
         allowFileAccessFromFileURLs={false}
         allowUniversalAccessFromFileURLs={false}
         mixedContentMode="never"
+        mediaPlaybackRequiresUserAction={false}
+        allowsInlineMediaPlayback
+        allowsFullscreenVideo
         setSupportMultipleWindows={false}
         onShouldStartLoadWithRequest={(r: { url: string }) => r.url === 'about:blank' || r.url.startsWith('data:')}
         style={{ flex: 1, backgroundColor: bgUri ? 'transparent' : c.bg }}

@@ -8,10 +8,12 @@ const markedNoHtml = new Marked({ gfm: true, breaks: true });
 markedNoHtml.use({ renderer: { html(tok: any) { return escapeHtml(tok.text ?? tok.raw ?? ''); } } });
 
 /** Links to pictures / GIFs / videos are shown inline. */
-export const MEDIA_URL = /https?:\/\/[^\s<>()"'\]]+?\.(gif|png|jpe?g|webp|avif|mp4|webm|mov|m4v)(\?[^\s<>()"'\]]*?)?(?=[.,!?;:]*(?:$|[\s<>()"'\]]))/i;
+export const MEDIA_URL = /https?:\/\/[^\s<>()"'\]]+?\.(gif|png|jpe?g|webp|avif|svg|mp4|webm|mov|m4v|mp3|ogg|oga|wav|m4a|opus|flac)(\?[^\s<>()"'\]]*?)?(?=[.,!?;:]*(?:$|[\s<>()"'\]]))/i;
 export const isVideoUrl = (u: string) => /\.(mp4|webm|mov|m4v)(\?|$)/i.test(u);
+export const isAudioUrl = (u: string) => /\.(mp3|ogg|oga|wav|m4a|opus|flac)(\?|$)/i.test(u);
 function mediaHtml(url: string, alt = '') {
   const u = escapeHtml(url);
+  if (isAudioUrl(url)) return `<audio class="media-audio" src="${u}" controls preload="metadata"></audio>`;
   return isVideoUrl(url)
     ? `<video class="media" src="${u}" controls playsinline loop preload="metadata"></video>`
     : `<img class="media" src="${u}" alt="${escapeHtml(alt)}" loading="lazy">`;
@@ -73,8 +75,9 @@ Object.assign(wl, {
   input: ['type', 'checked', 'disabled'], ruby: common, rt: common, rp: common, s: common, del: common, ins: common,
   hr: common, br: [], center: common, figure: common, figcaption: common,
 });
-delete (wl as any).audio;
-(wl as any).video = ['src', 'controls', 'playsinline', 'loop', 'muted', 'preload', 'poster', 'class'];
+(wl as any).audio = ['src', 'controls', 'loop', 'preload', 'class', 'style'];
+(wl as any).video = ['src', 'controls', 'playsinline', 'loop', 'muted', 'autoplay', 'preload', 'poster', 'class', 'style', 'width', 'height'];
+(wl as any).source = ['src', 'type'];
 (wl as any).img = Array.from(new Set([...((wl as any).img ?? []), 'loading']));
 
 const sanitizer = new FilterXSS({
@@ -88,7 +91,7 @@ const sanitizer = new FilterXSS({
   safeAttrValue(tag, name, value, cssFilter) {
     if ((name === 'href' || name === 'src')) {
       const v = value.trim();
-      if (!/^(https?:|data:image\/(png|jpe?g|gif|webp);|#|mailto:)/i.test(v)) return '';
+      if (!/^(https?:|data:image\/(png|jpe?g|gif|webp|avif|svg\+xml);|#|mailto:)/i.test(v)) return '';
       return escapeHtml(v);
     }
     if (name === 'style') {
@@ -106,6 +109,23 @@ export function sanitizeHtml(html: string): string { return sanitizer.process(ht
 export function isInteractive(src: string): boolean {
   const s = src.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
   return /<script[\s>]|<style[\s>]|<(button|input|select|textarea|canvas|svg|form)\b|\son[a-z]+\s*=\s*["']/i.test(s);
+}
+
+/**
+ * Content that the plain sanitized renderer can't show faithfully — scripts and controls, but also SVG, video/audio
+ * with their own attributes, <picture>/<source>, CSS images (url(...)), SVG data images. It goes to the sandboxed frame.
+ */
+export function needsFrame(src: string): boolean {
+  if (isInteractive(src)) return true;
+  const s = src.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
+  return /<(svg|audio|video|picture|source|math)\b|url\s*\(|<img\b[^>]*\bsrc\s*=\s*["']?data:image\/svg/i.test(s);
+}
+
+/** HTML for the sandboxed frame; without scripts allowed, author JS is removed (the frame still isolates everything). */
+export function renderFrameHtml(src: string, scripts: boolean): string {
+  const h = renderMarkdownRaw(src);
+  if (scripts) return h;
+  return h.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '').replace(/<script\b[^>]*>/gi, '').replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1="#"');
 }
 
 /** Markdown → HTML WITHOUT sanitizing. Only for the sandboxed author frame (scripts there cannot reach the app). */

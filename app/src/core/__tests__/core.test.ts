@@ -395,3 +395,15 @@ test('detectMechanics: game widgets vs decoration', async () => {
   assert.match(hiddenSystemPrompt(true, true), /INTERACTIVE WIDGET/);
   assert.doesNotMatch(hiddenSystemPrompt(true, false), /INTERACTIVE WIDGET|sandbox/);
 });
+
+test('rich media: SVG/video/audio/CSS images go to the frame; scripts stripped when JS is off', async () => {
+  const { needsFrame, renderFrameHtml } = await import('../markdown');
+  assert.equal(needsFrame('<svg viewBox="0 0 1 1"><circle r="1"/></svg>'), true);
+  assert.equal(needsFrame('<video src="https://x/a.mp4" autoplay muted></video>'), true);
+  assert.equal(needsFrame('<div style="background:url(https://x/a.gif)">x</div>'), true);
+  assert.equal(needsFrame('<b>hi</b> https://x.com/a.gif'), false);
+  const h = renderFrameHtml('<svg><circle r="1"/></svg><script>bad()</script><b onclick="bad()">b</b><a href="javascript:bad()">l</a>', false);
+  assert.doesNotMatch(h, /<script|onclick|javascript:/);
+  assert.match(h, /<svg>/);
+  assert.match(renderMarkdown('https://x.com/song.mp3'), /<audio[^>]+song\.mp3/);
+});

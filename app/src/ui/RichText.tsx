@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { MEDIA_URL, isVideoUrl } from '../core/markdown';
+import { MEDIA_URL, isAudioUrl, isVideoUrl } from '../core/markdown';
 import { T, useTheme } from './kit';
 
 type Seg = { text: string } | { url: string };
@@ -41,6 +41,7 @@ export function RichText({ children, color, size, style, selectable, numberOfLin
     <View style={style}>
       {segs.map((s, i) => 'text' in s
         ? <T key={i} color={color} size={size} selectable={selectable}>{s.text}</T>
+        : isAudioUrl(s.url) ? <T key={i} color={color} size={size} selectable={selectable}>🎵 {s.url}</T>
         : isVideoUrl(s.url) ? <MediaVideo key={i} url={s.url} /> : <MediaImage key={i} url={s.url} />)}
     </View>
   );

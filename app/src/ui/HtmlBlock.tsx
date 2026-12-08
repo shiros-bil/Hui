@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Linking, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useStore } from '../state/store';
-import { isInteractive, renderMarkdown, renderMarkdownRaw } from '../core/markdown';
+import { needsFrame, renderFrameHtml, renderMarkdown } from '../core/markdown';
 import { blockDoc } from './chatHtml';
 import { alert } from './Dialog';
 import { RichText } from './RichText';
@@ -21,7 +21,7 @@ export function HtmlBlock({ children, color, size = 15, maxHeight, style }: { ch
   const allowScripts = useStore((s) => s.settings.allowScripts);
   const [h, setH] = useState(0);
   const doc = useMemo(() => {
-    const frame = allowHtml && allowScripts && isInteractive(children) ? renderMarkdownRaw(children) : undefined;
+    const frame = allowHtml && needsFrame(children) ? renderFrameHtml(children, allowScripts) : undefined;
     return blockDoc(c, size / 15, NONCE, color ?? c.text, { html: frame ? '' : renderMarkdown(children, allowHtml), frame });
   }, [children, allowHtml, allowScripts, c, color, size]);
 
@@ -37,6 +37,9 @@ export function HtmlBlock({ children, color, size = 15, maxHeight, style }: { ch
         domStorageEnabled={false}
         allowFileAccess={false}
         mixedContentMode="never"
+        mediaPlaybackRequiresUserAction={false}
+        allowsInlineMediaPlayback
+        allowsFullscreenVideo
         setSupportMultipleWindows={false}
         onShouldStartLoadWithRequest={(r: { url: string }) => r.url === 'about:blank' || r.url.startsWith('data:') || r.url === 'about:srcdoc'}
         onMessage={(e: any) => {
