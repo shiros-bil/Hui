@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { startChat } from '../../src/ui/PersonaPicker';
 import { View } from 'react-native';
 import { SmartImage } from '../../src/ui/SmartImage';
-import { RichText } from '../../src/ui/RichText';
+import { HtmlBlock, hasHtml } from '../../src/ui/HtmlBlock';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
@@ -55,14 +55,18 @@ export default function CharacterView() {
 
       {ch.firstMessage ? <FadeIn index={2}>
         <H>Приветствие</H>
-        <Card onPress={() => { animateLayout(); setMore(!more); }}>{more ? <RichText color={c.sub}>{M(ch.firstMessage)}</RichText> : <T color={c.sub} numberOfLines={6}>{M(ch.firstMessage).replace(/!\[[^\]]*\]\([^)]*\)/g, '🖼')}</T>}</Card>
+        <Card onPress={() => { animateLayout(); setMore(!more); }}>
+          {hasHtml(ch.firstMessage)
+            ? <><HtmlBlock color={c.sub} maxHeight={more ? undefined : 200}>{M(ch.firstMessage)}</HtmlBlock><T size={12} color={c.dim} style={{ marginTop: 6 }}>{more ? 'Свернуть ▲' : 'Развернуть ▼'}</T></>
+            : more ? <HtmlBlock color={c.sub}>{M(ch.firstMessage)}</HtmlBlock> : <T color={c.sub} numberOfLines={6}>{M(ch.firstMessage).replace(/!\[[^\]]*\]\([^)]*\)/g, '🖼')}</T>}
+        </Card>
       </FadeIn> : null}
 
       {(ch.description || ch.personality || ch.scenario) ? <FadeIn index={3}>
         <Section title="О персонаже" icon="person-outline" initiallyOpen={false}>
-          {ch.description ? <RichText color={c.sub} selectable style={{ marginBottom: 10 }}>{M(ch.description)}</RichText> : null}
-          {ch.personality ? <RichText color={c.sub} selectable style={{ marginBottom: 10 }}>{M(ch.personality)}</RichText> : null}
-          {ch.scenario ? <RichText color={c.sub} selectable style={{ marginBottom: 10 }}>{M(ch.scenario)}</RichText> : null}
+          {ch.description ? <HtmlBlock color={c.sub} style={{ marginBottom: 10 }}>{M(ch.description)}</HtmlBlock> : null}
+          {ch.personality ? <HtmlBlock color={c.sub} style={{ marginBottom: 10 }}>{M(ch.personality)}</HtmlBlock> : null}
+          {ch.scenario ? <HtmlBlock color={c.sub} style={{ marginBottom: 10 }}>{M(ch.scenario)}</HtmlBlock> : null}
         </Section>
       </FadeIn> : null}
 
@@ -74,7 +78,7 @@ export default function CharacterView() {
 
       {ch.creatorNotes ? <FadeIn index={5}>
         <Section title="От автора" icon="information-circle-outline" initiallyOpen={false}>
-          <RichText color={c.sub} size={13} selectable style={{ marginBottom: 10 }}>{ch.creatorNotes}</RichText>
+          <HtmlBlock color={c.sub} size={13} style={{ marginBottom: 10 }}>{ch.creatorNotes}</HtmlBlock>
           {ch.creator ? <T color={c.dim} size={12} style={{ marginBottom: 10 }}>{ch.creator}</T> : null}
         </Section>
       </FadeIn> : null}

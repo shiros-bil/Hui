@@ -9,7 +9,7 @@ import { deviceLang, translateCached } from '../../src/core/translate';
 import { chubImportCharacter, chubImportLorebook, chubSearch, fetchAsDataUri, type ChubNode, type ChubSort } from '../../src/core/chub';
 import { animateLayout, Btn, Card, Chip, Empty, Row, STAR, T, useTheme } from '../../src/ui/kit';
 import { SmartImage } from '../../src/ui/SmartImage';
-import { RichText } from '../../src/ui/RichText';
+import { HtmlBlock } from '../../src/ui/HtmlBlock';
 import { importCharacterFile } from './characters';
 import { importLorebookFile } from './lorebooks';
 import { alert } from '../../src/ui/Dialog';
@@ -170,7 +170,7 @@ export default function Chub() {
             <T size={22} bold style={{ marginTop: 12 }}>{t(open.name)}</T>
             <Row style={{ flexWrap: 'wrap', gap: 0, marginTop: 8 }}>{open.topics.map((t) => <Chip key={t} label={t} />)}</Row>
             <T style={{ marginTop: 8 }}>{t(open.tagline)}</T>
-            <RichText color={c.sub} size={13} style={{ marginTop: 8 }} selectable>{t(open.description)}</RichText>
+            <HtmlBlock color={c.sub} size={13} style={{ marginTop: 8 }}>{t(open.description)}</HtmlBlock>
             <Row style={{ marginTop: 16 }}>
               <Btn title={kind === 'characters' ? 'Импортировать персонажа' : 'Импортировать лорбук'} icon="download-outline" loading={importing} onPress={() => doImport(open)} style={{ flex: 1 }} />
               <Btn kind="ghost" title="Закрыть" onPress={() => setOpen(null)} />

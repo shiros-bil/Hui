@@ -13,9 +13,9 @@ function clrCss(c: { bg: string }) {
   return Object.entries(p).map(([k, v]) => `.clr-${k}{color:${v}}`).join('\n') + '\n.clr *{color:inherit}';
 }
 
-export function chatShell(c: Theme, fontScale: number, bubbles: boolean, nonce: string, customCss: string) {
-  const fs = Math.round(15 * fontScale);
-  const css = `*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/** Theme CSS shared by the chat and by standalone HTML blocks. */
+function baseCss(c: Theme, fs: number, bubbles: boolean) {
+  return `*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;background:${c.bg};color:${c.text};font:${fs}px/1.55 -apple-system,Roboto,"Segoe UI",sans-serif;overflow-wrap:anywhere}
 #list{padding:14px 16px 28px}
 .m{margin:0 0 22px;animation:in .25s cubic-bezier(.2,.8,.2,1)}
@@ -68,22 +68,11 @@ ${clrCss(c)}
 .pin{font-size:.85em}
 .c iframe.ifr{display:block;width:100%;border:0;height:24px;background:transparent;overflow:hidden}
 `;
-  // Base look for author HTML frames: same fonts/colors as a message, transparent page.
-  const frameCss = css + 'html,body{background:transparent!important;overflow:hidden}#r{display:flow-root}';
-  return `<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data: blob:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://code.jquery.com; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css">
-<style>
-${css}${customCss}
-</style></head><body><div id="list"></div><div id="down" aria-label="down">↓</div>
-<script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/highlight.min.js"></script>
-<script nonce="${nonce}">
-(function(){
-  var list=document.getElementById('list'), avatars={}, cache={}, shapes={}, atts={};
-  var TOKEN=${JSON.stringify(nonce)};
+}
+
+/** JS for sandboxed author frames (frameDoc/fillC/post + resize & link relay). */
+function frameRuntime(nonce: string, frameCss: string, onResize: string) {
+  return `  var TOKEN=${JSON.stringify(nonce)};
   function post(o){o.t=TOKEN;window.ReactNativeWebView&&window.ReactNativeWebView.postMessage(JSON.stringify(o));}
   // Author HTML/CSS/JS runs in a sandboxed frame (own opaque origin: no access to this page, the app bridge token,
   // storage or network). The frame only reports its height and asks to open links.
@@ -100,16 +89,37 @@ ${css}${customCss}
   function frameDoc(id,raw){return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+FCSS+'</style><script>('+shim.toString()+')('+JSON.stringify(id)+')<\\/script></head><body><div id="r" class="c">'+raw+'</div></body></html>';}
   function fillC(cc,m){
     if(m.frame==null){cc.innerHTML=m.html;return;}
-    cc.innerHTML='';var f=document.createElement('iframe');f.className='ifr';f.setAttribute('sandbox','allow-scripts');f.setAttribute('scrolling','no');f.setAttribute('loading','eager');
+    cc.innerHTML='';var f=document.createElement('iframe');f.className='ifr';f.setAttribute('sandbox','allow-scripts');f.setAttribute('scrolling','no');f.setAttribute('loading','eager');f.setAttribute('data-fid',m.id);
     f.srcdoc=frameDoc(m.id,m.frame);cc.appendChild(f);
   }
   window.addEventListener('message',function(e){
     var d=e.data;if(!d||typeof d!=='object'||!d.__airp)return;
-    var el=document.getElementById('m-'+d.id);var f=el&&el.querySelector('iframe.ifr');if(!f||e.source!==f.contentWindow)return;
-    if(d.__airp==='h'){var near=document.body.scrollHeight-(window.innerHeight+window.scrollY)<140;f.style.height=Math.max(0,Math.min(20000,+d.h||0))+'px';if(near)window.scrollTo(0,document.body.scrollHeight);updDown();}
+    var f=document.querySelector('iframe.ifr[data-fid="'+String(d.id).replace(/"/g,'')+'"]');if(!f||e.source!==f.contentWindow)return;
+    if(d.__airp==='h'){var near=document.body.scrollHeight-(window.innerHeight+window.scrollY)<140;f.style.height=Math.max(0,Math.min(20000,+d.h||0))+'px';${onResize}}
     else if(d.__airp==='link')post({type:'link',href:String(d.href)});
   });
-  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]});}
+`;
+}
+
+export function chatShell(c: Theme, fontScale: number, bubbles: boolean, nonce: string, customCss: string) {
+  const fs = Math.round(15 * fontScale);
+  const css = baseCss(c, fs, bubbles);
+  // Base look for author HTML frames: same fonts/colors as a message, transparent page.
+  const frameCss = css + 'html,body{background:transparent!important;overflow:hidden}#r{display:flow-root}';
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data: blob:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://code.jquery.com; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/styles/github-dark.min.css">
+<style>
+${css}${customCss}
+</style></head><body><div id="list"></div><div id="down" aria-label="down">↓</div>
+<script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/highlight.js@11.10.0/highlight.min.js"></script>
+<script nonce="${nonce}">
+(function(){
+  var list=document.getElementById('list'), avatars={}, cache={}, shapes={}, atts={};
+${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollHeight);updDown();')}  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]});}
   function enhance(el){
     if(window.hljs) el.querySelectorAll('pre code').forEach(function(b){try{hljs.highlightElement(b)}catch(e){}});
     if(window.katex) el.querySelectorAll('.math').forEach(function(m){try{katex.render(m.textContent,m,{throwOnError:false,displayMode:m.classList.contains('display')})}catch(e){}});
@@ -170,6 +180,32 @@ ${css}${customCss}
   document.addEventListener('touchend',function(e){clearTimeout(lp);if(!tid)return;var dx=e.changedTouches[0].clientX-tx,dy=e.changedTouches[0].clientY-ty;
     if(Math.abs(dx)>70&&Math.abs(dy)<40){post({type:'swipe',id:tid,dir:dx<0?1:-1});}});
   post({type:'ready'});
+})();
+</script></body></html>`;
+}
+
+/**
+ * Standalone document for one block of card text (description, greeting, creator notes): sanitized HTML, or the
+ * sandboxed author frame when the text has scripts/controls. Reports its height so the RN view can size itself.
+ */
+export function blockDoc(c: Theme, fontScale: number, nonce: string, color: string, content: { html: string; frame?: string }) {
+  const fs = Math.round(15 * fontScale);
+  const css = baseCss(c, fs, false) + `html,body{background:transparent!important;color:${color};overflow:hidden}#r{display:flow-root}`;
+  const frameCss = css;
+  const M = JSON.stringify({ id: 'b', html: content.html, frame: content.frame ?? null }).replace(/<\//g, '<\\/');
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data: blob:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com https://code.jquery.com; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<style>${css}</style></head><body><div id="r" class="c"></div>
+<script>
+(function(){
+${frameRuntime(nonce, frameCss, 'size();')}
+  var r=document.getElementById('r'), last=-1;
+  function size(){var h=Math.ceil(r.getBoundingClientRect().height);if(h!==last){last=h;post({type:'h',h:h});}}
+  fillC(r, ${M});
+  document.addEventListener('click',function(e){var t=e.target;if(t.classList&&t.classList.contains('spoiler')){t.classList.toggle('open');return;}var a=t.closest&&t.closest('a');if(a){e.preventDefault();post({type:'link',href:a.getAttribute('href')});}});
+  try{new ResizeObserver(size).observe(r)}catch(e){setInterval(size,400)}
+  window.addEventListener('load',size);size();
 })();
 </script></body></html>`;
 }
