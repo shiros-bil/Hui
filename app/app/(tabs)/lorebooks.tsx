@@ -1,10 +1,11 @@
 import React from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { Btn, Card, Empty, FadeIn, IconBtn, Row, Screen, T, Toggle, useTheme } from '../../src/ui/kit';
 import { pickFile } from '../../src/ui/files';
 import { importLorebook, newLorebook } from '../../src/core/lorebook';
+import { alert } from '../../src/ui/Dialog';
 
 export async function importLorebookFile() {
   const f = await pickFile(['application/json', '*/*']);
@@ -13,7 +14,7 @@ export async function importLorebookFile() {
     const b = importLorebook(JSON.parse(f.text()), f.name.replace(/\.json$/i, ''));
     useStore.getState().upsert('lorebooks', b);
     router.push(`/lorebook/${b.id}`);
-  } catch (e: any) { Alert.alert('Ошибка импорта', e.message); }
+  } catch (e: any) { alert('Ошибка импорта', e.message); }
 }
 
 export default function Lorebooks() {

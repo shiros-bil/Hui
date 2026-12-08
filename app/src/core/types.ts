@@ -137,6 +137,7 @@ export interface ProviderConfig {
 export interface Swipe {
   text: string;
   model?: string;
+  tokens?: number; // completion tokens reported by the API
   createdAt: number;
 }
 
@@ -239,6 +240,8 @@ export interface AppSettings {
   autoTranslate: boolean; // Google Translate of imported cards / Chub catalog into the phone language
   showThinking: boolean; // show model reasoning (<think>) collapsed in chat
   confirmDelete: boolean; // ask before deleting characters / chats
+  showMsgTime: boolean; // time under each chat message
+  showMsgTokens: boolean; // token count under each chat message
   blurNsfw: boolean; // blur 18+ covers in the Chub catalog
   upscaleImages: boolean; // sharpen/upscale low-res avatars and covers on the fly
   regexOffV1?: boolean; // one-time: built-in regex scripts switched off

@@ -17,7 +17,7 @@ export function builtinRegex(): RegexScript[] {
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark', fontScale: 1, bubbleStyle: 'bubbles', showAvatars: true, allowHtml: true, userName: 'User',
   charsPerToken: 3.5, summarizeEvery: 0, autoTrim: true, chubNsfw: false, opencodeUsageUrl: '', promptCache: true,
-  autoTranslate: true, showThinking: false, confirmDelete: true, blurNsfw: true, upscaleImages: true,
+  autoTranslate: true, showThinking: false, confirmDelete: true, showMsgTime: false, showMsgTokens: false, blurNsfw: true, upscaleImages: true,
 };
 
 type Coll = 'characters' | 'personas' | 'lorebooks' | 'presets' | 'providers' | 'chats' | 'regex';
@@ -52,7 +52,7 @@ export const useStore = create<State>((set, get) => ({
       const d = defaultPreset();
       const n = { ...p, main: d.main, jailbreak: p.jailbreak.trim() ? p.jailbreak : d.jailbreak }; put('presets', n.id, n); return n;
     });
-    const providersRaw = loadAll<ProviderConfig>('providers').map((p) => {
+    const providersRaw = loadAll<ProviderConfig>('providers').map((p) => (p.maxContext === 16384 ? (() => { const n = { ...p, maxContext: 120000 }; put('providers', n.id, n); return n; })() : p)).map((p) => {
       if (p.params?.maxTokens !== 600 && p.params?.maxTokens !== 2048) return p; // untouched old defaults
       const n = { ...p, params: { ...p.params, maxTokens: 3072 } }; put('providers', n.id, n); return n;
     });

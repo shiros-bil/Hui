@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Modal, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useStore } from '../../src/state/store';
@@ -12,6 +12,7 @@ import { SmartImage } from '../../src/ui/SmartImage';
 import { RichText } from '../../src/ui/RichText';
 import { importCharacterFile } from './characters';
 import { importLorebookFile } from './lorebooks';
+import { alert } from '../../src/ui/Dialog';
 
 const SORTS: { value: ChubSort; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: 'download_count', label: 'Популярные', icon: 'trending-up' }, { value: 'star_count', label: 'Звёзды', icon: 'star' },
@@ -96,7 +97,7 @@ export default function Chub() {
         setOpen(null);
         router.push(`/lorebook/${b.id}`);
       }
-    } catch (e: any) { Alert.alert('Импорт не удался', `${e.message}\n\nМожно скачать файл на сайте chub.ai и импортировать его вручную.`); }
+    } catch (e: any) { alert('Импорт не удался', `${e.message}\n\nМожно скачать файл на сайте chub.ai и импортировать его вручную.`); }
     setImporting(false);
   };
 

@@ -55,7 +55,7 @@ export const DEFAULT_PARAMS: SamplingParams = { temperature: 0.9, topP: 0.95, to
 
 export function newProvider(kind: ProviderKind): ProviderConfig {
   const p = presetOf(kind);
-  return { id: uid(), name: p.label, kind, format: p.format, baseUrl: p.baseUrl, model: p.defaultModel, models: p.defaultModel ? [p.defaultModel] : [], maxContext: 16384, stream: true, params: { ...DEFAULT_PARAMS }, extraBody: '', extraHeaders: '' };
+  return { id: uid(), name: p.label, kind, format: p.format, baseUrl: p.baseUrl, model: p.defaultModel, models: p.defaultModel ? [p.defaultModel] : [], maxContext: 120000, stream: true, params: { ...DEFAULT_PARAMS }, extraBody: '', extraHeaders: '' };
 }
 
 export class ApiError extends Error {

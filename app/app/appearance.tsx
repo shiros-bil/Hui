@@ -32,11 +32,13 @@ function Preview() {
             {'»'}
           </Text>
         </View>
+        {(s.showMsgTime || s.showMsgTokens) && <Text style={{ color: c.dim, fontSize: fs * 0.72, marginTop: 6 }}>{[s.showMsgTime ? '23:40' : '', s.showMsgTokens ? '412 ток.' : ''].filter(Boolean).join(' · ')}</Text>}
       </View>
       <View style={{ alignItems: 'flex-end' }}>
         <View style={{ maxWidth: '86%', backgroundColor: c.card2, borderRadius: 20, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 9 }}>
           <Text style={txt}>Просто соскучился 🙂</Text>
         </View>
+        {(s.showMsgTime || s.showMsgTokens) && <Text style={{ color: c.dim, fontSize: fs * 0.72, marginTop: 4 }}>{[s.showMsgTime ? '23:41' : '', s.showMsgTokens ? '6 ток.' : ''].filter(Boolean).join(' · ')}</Text>}
       </View>
     </View>
   );
@@ -85,6 +87,8 @@ export default function Appearance() {
       <Group>
         <NumField label="Размер текста" value={Math.round(s.fontScale * 100) / 100} step={0.05} min={0.8} max={1.6} onChange={(v) => set({ fontScale: v })} />
         <Toggle label="Аватары" value={s.showAvatars} onChange={(v) => set({ showAvatars: v })} />
+        <Toggle label="Время сообщений" hint="Время отправки под каждым сообщением" value={s.showMsgTime} onChange={(v) => set({ showMsgTime: v })} />
+        <Toggle label="Токены сообщений" hint="Сколько токенов в каждом сообщении" value={s.showMsgTokens} onChange={(v) => set({ showMsgTokens: v })} />
         <Toggle label="Мысли модели" hint="Размышления reasoning-моделей свёрнутым блоком над ответом" value={s.showThinking} onChange={(v) => set({ showThinking: v })} />
         <Toggle label="HTML/CSS в сообщениях" hint="Всегда санитизируется: скрипты и обработчики событий запрещены" value={s.allowHtml} onChange={(v) => set({ allowHtml: v })} />
       </Group>

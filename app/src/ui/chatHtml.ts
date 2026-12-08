@@ -61,6 +61,7 @@ ${clrCss(c)}
 .sw span{padding:3px 6px}
 .sw .a{font-size:1.25em;padding:0 8px;color:${c.text}}
 .ft{display:flex;align-items:center;gap:8px;margin-top:8px}
+.meta{font-size:.72em;color:${c.dim};letter-spacing:.2px;user-select:none}
 .ft .sw{margin-top:0}
 .m.user .ft{justify-content:flex-end;margin-top:4px}
 .dots{display:inline-flex;align-items:center;justify-content:center;width:34px;height:26px;border-radius:13px;color:${c.sub};font-size:1.1em;letter-spacing:1px;user-select:none;border:1px solid transparent}
@@ -89,7 +90,7 @@ ${customCss}
     var av=avatars[m.avatarKey];
     var avh=av?'<img class="av" src="'+esc(av)+'">':'<div class="av">'+esc((m.name||'?').slice(0,1).toUpperCase())+'</div>';
     var sw=(m.swipes>1||(m.canSwipe&&!m.streaming))&&m.role!=='user'?'<div class="sw"><span class="a" data-act="swl">‹</span><span>'+(m.si+1)+'/'+m.swipes+'</span><span class="a" data-act="swr">›</span></div>':'';
-    var ft='<div class="ft">'+(m.role==='user'?'':sw)+(m.streaming?'':'<span class="dots" data-act="menu">•••</span>')+'</div>';
+    var ft='<div class="ft">'+(m.role==='user'?'':sw)+(m.meta&&m.role==='user'?'<span class="meta">'+esc(m.meta)+'</span>':'')+(m.streaming?'':'<span class="dots" data-act="menu">•••</span>')+(m.meta&&m.role!=='user'?'<span class="meta">'+esc(m.meta)+'</span>':'')+'</div>';
     var flags=(m.pinned?' <span class="pin">📌</span>':'')+(m.excluded?' <span class="pin">⊘</span>':'');
     if(m.att!==undefined) atts[m.id]=m.att;
     var ah=atts[m.id]?'<div class="atts">'+atts[m.id]+'</div>':'';
@@ -104,7 +105,7 @@ ${customCss}
     msgs.forEach(function(m,i){
       ids[m.id]=1;
       var key=m.html+'|'+m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe;
-      var shape=m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.att!==undefined?'a':'');
+      var shape=m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.att!==undefined?'a':'')+'|'+(m.meta||'');
       var ex=document.getElementById('m-'+m.id);
       if(ex&&cache[m.id]===key&&ex===list.children[i]) return;
       // Only the text changed (streaming): update it in place, no node swap → no flicker, avatar not reloaded.

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useStore } from '../../src/state/store';
@@ -12,6 +12,7 @@ import { SmartImage } from '../../src/ui/SmartImage';
 import { confirm, pickImageDataUri, shareFile } from '../../src/ui/files';
 import { sessionId, uid } from '../../src/core/util';
 import { DEFAULT_MUSIC, deleteTrackFile, nextTrack, pauseMusic, pickTracks, playChatMusic, setMusicVolume, useMusicState } from '../../src/state/music';
+import { alert } from '../../src/ui/Dialog';
 
 export default function ChatSettings() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -135,7 +136,7 @@ export default function ChatSettings() {
       <Group style={{ paddingVertical: 10 }}>
         <Field label="Заметки (всегда в контексте)" multiline value={chat.memory} onChangeText={(v) => set({ memory: v })} />
         <Field label="Краткое содержание истории" multiline value={chat.summary} onChangeText={(v) => set({ summary: v })} />
-        <Btn kind="ghost" icon="sparkles-outline" title="Суммаризировать сейчас" loading={sum} onPress={async () => { setSum(true); const e = await summarize(chat.id); setSum(false); if (e) Alert.alert('Ошибка', e); }} />
+        <Btn kind="ghost" icon="sparkles-outline" title="Суммаризировать сейчас" loading={sum} onPress={async () => { setSum(true); const e = await summarize(chat.id); setSum(false); if (e) alert('Ошибка', e); }} />
         <NumField label="Глубина контекста (сообщений, 0 = по токенам)" value={chat.contextDepth} min={0} max={1000} onChange={(v) => set({ contextDepth: v })} />
       </Group>
 

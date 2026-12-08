@@ -8,6 +8,7 @@ import { useStore } from '../src/state/store';
 import { useTheme } from '../src/ui/kit';
 import { UpscaleHost } from '../src/ui/SmartImage';
 import { PersonaPickerHost } from '../src/ui/PersonaPicker';
+import { DialogHost } from '../src/ui/Dialog';
 
 /** Shown instead of closing the app if a screen throws. */
 export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Promise<void> }) {
@@ -43,6 +44,7 @@ export default function Root() {
       </Stack>
       <UpscaleHost />
       <PersonaPickerHost />
+      <DialogHost />
     </SafeAreaProvider>
   );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
@@ -12,6 +12,7 @@ import { Btn, Dropdown, FadeIn, Field, NumField, Pill, Row, Screen, Section, Seg
 import { ProviderLogo } from '../../src/ui/ProviderLogo';
 import { PROVIDER_BLURB, PROVIDER_ICON } from '../../src/ui/providerIcon';
 import { confirm } from '../../src/ui/files';
+import { alert } from '../../src/ui/Dialog';
 
 export default function ProviderEdit() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -33,7 +34,7 @@ export default function ProviderEdit() {
   const saveKey = async () => { if (key.trim()) { await secrets.set(`key:${p.id}`, key.trim()); setKey(''); setHasKey(true); } };
   const getK = async () => { await saveKey(); return (await secrets.get(`key:${p.id}`)) ?? ''; };
   const test = async () => { setBusy('test'); setStatus(null); try { setStatus({ ok: true, text: await testConnection(p, await getK(), appFetch) }); } catch (e) { setStatus({ ok: false, text: humanError(e) }); } setBusy(''); };
-  const loadModels = async () => { setBusy('models'); try { const m = await listModels(p, await getK(), appFetch); set({ models: m, model: p.model || m[0] || '' }); setStatus({ ok: true, text: `Загружено моделей: ${m.length}` }); } catch (e) { Alert.alert('Ошибка', humanError(e)); } setBusy(''); };
+  const loadModels = async () => { setBusy('models'); try { const m = await listModels(p, await getK(), appFetch); set({ models: m, model: p.model || m[0] || '' }); setStatus({ ok: true, text: `Загружено моделей: ${m.length}` }); } catch (e) { alert('Ошибка', humanError(e)); } setBusy(''); };
   const insecure = p.baseUrl.startsWith('http://') && !/\/\/(localhost|127\.|10\.|192\.168\.)/.test(p.baseUrl);
 
   return (

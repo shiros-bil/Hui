@@ -1,11 +1,11 @@
 // Character actions shared by the list, the viewer and the editor.
-import { Alert } from 'react-native';
 import type { Character } from '../core/types';
 import { BLANK_PNG_B64, characterToCardV2, characterToCardV3, characterToPng } from '../core/cards';
 import { base64ToBytes } from '../core/bytes';
 import { uid } from '../core/util';
 import { shareFile } from '../ui/files';
 import { getState } from './store';
+import { alert } from '../ui/Dialog';
 
 export function exportCharacter(ch: Character, fmt: 'png' | 'v2' | 'v3') {
   const name = ch.name || 'character';
@@ -29,7 +29,7 @@ export function duplicateCharacter(ch: Character): Character {
  */
 export function confirmDelete(title: string, name: string, go: () => void) {
   if (!getState().settings.confirmDelete) { go(); return; }
-  Alert.alert(title, name, [
+  alert(title, name, [
     { text: 'Отмена', style: 'cancel' },
     { text: 'Не спрашивать', onPress: () => { getState().setSettings({ confirmDelete: false }); go(); } },
     { text: 'Удалить', style: 'destructive', onPress: go },

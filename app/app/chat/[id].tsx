@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, AppState, Dimensions, Image, Keyboard, StyleSheet, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Animated, AppState, Dimensions, Image, Keyboard, StyleSheet, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
@@ -8,13 +8,21 @@ import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
 import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendUserMessage, setSwipe, stopGeneration, updateMessage, buildFor } from '../../src/state/engine';
 import { renderMarkdown } from '../../src/core/markdown';
-import { applyRegex, formatThinking } from '../../src/core/prompt';
+import { applyRegex, formatThinking, stripThinking } from '../../src/core/prompt';
+
+function when(t: number) {
+  const d = new Date(t), now = new Date();
+  const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === now.toDateString() ? hm : `${d.getDate().toString().padStart(2, '0')}.${(d.getMonth() + 1).toString().padStart(2, '0')} ${hm}`;
+}
 import { chatShell } from '../../src/ui/chatHtml';
 import { SmartImage } from '../../src/ui/SmartImage';
 import { musicPlaying, pauseMusic, playChatMusic, resumeMusic, stopMusic, useMusicState } from '../../src/state/music';
 import { Btn, IconBtn, Row, T, useTheme } from '../../src/ui/kit';
 import type { Attachment, Message } from '../../src/core/types';
 import { pickFiles, pickPhotos, takePhoto } from '../../src/state/attachments';
+import { alert } from '../../src/ui/Dialog';
+import { ActionSheet } from '../../src/ui/ActionSheet';
 
 // Typings of react-native-webview lag behind React 19 types; runtime API is unchanged.
 const WV = WebView as unknown as React.ComponentType<any>;
@@ -39,6 +47,7 @@ export default function ChatScreen() {
   const lastLen = useRef(-1);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<Message | null>(null);
+  const [attMenu, setAttMenu] = useState(false);
   const [edit, setEdit] = useState<{ m: Message; text: string } | null>(null);
   const [, force] = useState(0);
   const rootRef = useRef<any>(null);
@@ -73,14 +82,16 @@ export default function ChatScreen() {
       if (html === undefined) { html = renderMarkdown(disp, s.allowHtml); if (htmlCache.size > 2000) htmlCache.clear(); htmlCache.set(key, html); }
       let att: string | undefined;
       if (m.attachments?.length && !sentAtt.current.has(m.id)) { sentAtt.current.add(m.id); att = attHtml(m.attachments); }
-      return { id: m.id, role: m.role, name: m.name, html, ...(att !== undefined ? { att } : {}), si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, avatarKey: m.role === 'user' ? 'user' : m.characterId };
+      const sw = m.swipes[m.swipeIndex];
+      const meta = streaming ? '' : [s.showMsgTime ? when(m.role === 'assistant' ? sw?.createdAt ?? m.createdAt : m.createdAt) : '', s.showMsgTokens ? `${sw?.tokens ?? Math.ceil(stripThinking(raw).length / s.charsPerToken)} ток.` : ''].filter(Boolean).join(' · ');
+      return { id: m.id, role: m.role, name: m.name, html, meta, ...(att !== undefined ? { att } : {}), si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, avatarKey: m.role === 'user' ? 'user' : m.characterId };
     });
     // Scroll only on open and when the user's own message appears — not while the reply streams.
     const fresh = chat.messages.slice(Math.max(0, lastLen.current)).some((m) => m.role === 'user');
     const scroll = lastLen.current < 0 || (chat.messages.length > lastLen.current && fresh);
     lastLen.current = chat.messages.length;
     web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)},${scroll});true;`);
-  }, [ready, chat, regex, s.allowHtml, s.showThinking]); // eslint-disable-line
+  }, [ready, chat, regex, s.allowHtml, s.showThinking, s.showMsgTime, s.showMsgTokens]); // eslint-disable-line
 
   const music = useMusicState();
   const hasMusic = useStore((st) => !!st.chats.find((x) => x.id === id)?.music?.tracks.length);
@@ -104,7 +115,7 @@ export default function ChatScreen() {
     try { err = await p; } catch (e: any) { err = String(e?.message ?? e); }
     setBusy(false);
     tick();
-    if (err) Alert.alert('Ошибка генерации', err);
+    if (err) alert('Ошибка генерации', err);
   };
 
   const send = () => {
@@ -126,23 +137,19 @@ export default function ChatScreen() {
     try {
       const r = await fn();
       const files = Array.isArray(r) ? r : r.files;
-      if (!Array.isArray(r) && r.skipped.length) Alert.alert('Не поддерживается', `Можно прикрепить фото и текстовые файлы (txt, md, json, код…).\n\nПропущено: ${r.skipped.join(', ')}`);
+      if (!Array.isArray(r) && r.skipped.length) alert('Не поддерживается', `Можно прикрепить фото и текстовые файлы (txt, md, json, код…).\n\nПропущено: ${r.skipped.join(', ')}`);
       if (files.length) { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setAtts((p) => [...p, ...files].slice(0, 8)); }
-    } catch (e: any) { Alert.alert('Не удалось прикрепить', String(e?.message ?? e)); }
+    } catch (e: any) { alert('Не удалось прикрепить', String(e?.message ?? e)); }
     setAttBusy(false);
   };
-  const attach = () => Alert.alert('Прикрепить', undefined, [
-    { text: 'Фото из галереи', onPress: () => addAtts(pickPhotos) },
-    { text: 'Камера', onPress: () => addAtts(takePhoto) },
-    { text: 'Файл', onPress: () => addAtts(pickFiles) },
-  ], { cancelable: true });
+  const attach = () => setAttMenu(true);
 
   const onMsg = (e: any) => {
     let d: any;
     try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
     if (d.type === 'ready') { setReady(true); return; }
     const m = chat.messages.find((x) => x.id === d.id);
-    if (d.type === 'link') { const h = String(d.href || ''); if (/^https?:/i.test(h)) Alert.alert('Открыть ссылку?', h, [{ text: 'Отмена' }, { text: 'Открыть', onPress: () => Linking.openURL(h) }]); return; }
+    if (d.type === 'link') { const h = String(d.href || ''); if (/^https?:/i.test(h)) alert('Открыть ссылку?', h, [{ text: 'Отмена' }, { text: 'Открыть', onPress: () => Linking.openURL(h) }]); return; }
     if (!m) return;
     if (d.type === 'menu') setMenu(m);
     if (d.type === 'swipe' && !busy) {
@@ -218,7 +225,7 @@ export default function ChatScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 24, paddingLeft: 4, paddingRight: 5, paddingVertical: 5, gap: 4 }}>
           {chat.characterIds.length > 1 && <IconBtn icon="people-outline" size={20} color={c.sub} disabled={busy} onPress={() => {
             const ps = chatParticipants(chat);
-            Alert.alert('Кто ответит?', undefined, [...ps.slice(0, 3).map((p) => ({ text: p.name, onPress: () => run(generate(chat.id, { type: 'new', speakerId: p.id }, tick)) })), { text: 'Отмена', style: 'cancel' as const }]);
+            alert('Кто ответит?', undefined, [...ps.slice(0, 3).map((p) => ({ text: p.name, onPress: () => run(generate(chat.id, { type: 'new', speakerId: p.id }, tick)) })), { text: 'Отмена', style: 'cancel' as const }]);
           }} />}
           <IconBtn icon={attBusy ? 'hourglass-outline' : 'attach'} size={22} color={c.sub} disabled={attBusy} onPress={attach} />
           <TextInput
@@ -234,6 +241,11 @@ export default function ChatScreen() {
         </View>
       </View>
 
+      <ActionSheet visible={attMenu} title="Прикрепить" onClose={() => setAttMenu(false)} actions={[
+        { icon: 'images-outline', label: 'Фото из галереи', onPress: () => addAtts(pickPhotos) },
+        { icon: 'camera-outline', label: 'Камера', onPress: () => addAtts(takePhoto) },
+        { icon: 'document-attach-outline', label: 'Файл', onPress: () => addAtts(pickFiles) },
+      ]} />
       <Modal visible={!!M} transparent animationType="fade" onRequestClose={() => setMenu(null)}>
         <Pressable style={{ flex: 1, backgroundColor: '#000a', justifyContent: 'flex-end' }} onPress={() => setMenu(null)}>
           <Pressable style={{ backgroundColor: c.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 12, paddingBottom: 12 + ins.bottom, borderColor: c.border, borderWidth: 1 }}>
@@ -250,7 +262,7 @@ export default function ChatScreen() {
                 [M.pinned ? 'pin' : 'pin-outline', M.pinned ? 'Открепить' : 'Закрепить (всегда в контексте)', () => updateMessage(chat.id, M.id, (x) => ({ ...x, pinned: !x.pinned }))],
                 [M.excluded ? 'eye-outline' : 'eye-off-outline', M.excluded ? 'Вернуть в контекст' : 'Исключить из контекста', () => updateMessage(chat.id, M.id, (x) => ({ ...x, excluded: !x.excluded }))],
                 ['git-branch-outline', 'Создать ветку отсюда', () => { const b = branchFrom(chat.id, M.id); if (b) router.push(`/chat/${b.id}`); }],
-                ['return-up-back-outline', 'Откатить чат к этому сообщению', () => Alert.alert('Откат', 'Все последующие сообщения будут удалены.', [{ text: 'Отмена' }, { text: 'Откатить', style: 'destructive', onPress: () => rollbackTo(chat.id, M.id) }])],
+                ['return-up-back-outline', 'Откатить чат к этому сообщению', () => alert('Откат', 'Все последующие сообщения будут удалены.', [{ text: 'Отмена' }, { text: 'Откатить', style: 'destructive', onPress: () => rollbackTo(chat.id, M.id) }])],
                 ...(M.swipes.length > 1 ? [['close-circle-outline', 'Удалить этот вариант', () => updateMessage(chat.id, M.id, (x) => ({ ...x, swipes: x.swipes.filter((_, i) => i !== x.swipeIndex), swipeIndex: Math.max(0, x.swipeIndex - 1) }))]] : []),
                 ['trash-outline', 'Удалить сообщение', () => updateMessage(chat.id, M.id, () => null)],
               ] as [any, string, () => void][]).map(([icon, label, fn]) => (

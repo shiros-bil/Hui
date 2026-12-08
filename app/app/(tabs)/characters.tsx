@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { startChat } from '../../src/ui/PersonaPicker';
-import { Alert, FlatList, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { Avatar, Btn, Card, Chip, Empty, FadeIn, Field, IconBtn, Row, T, animateLayout, useTheme, STAR } from '../../src/ui/kit';
@@ -11,6 +11,7 @@ import type { Character } from '../../src/core/types';
 import { pickFile } from '../../src/ui/files';
 import { autoTranslateCharacter } from '../../src/state/autoTranslate';
 import { cardToCharacter, characterFromPng, isPng } from '../../src/core/cards';
+import { alert } from '../../src/ui/Dialog';
 
 export async function importCharacterFile() {
   const f = await pickFile(['image/png', 'application/json', 'application/octet-stream', '*/*']);
@@ -20,10 +21,10 @@ export async function importCharacterFile() {
     const s = useStore.getState();
     s.upsert('characters', ch);
     autoTranslateCharacter(ch.id);
-    if (ch.lorebook && ch.lorebook.entries.length) Alert.alert('Импортировано', `${ch.name}: встроенный лорбук (${ch.lorebook.entries.length} записей) подключён к персонажу.`);
+    if (ch.lorebook && ch.lorebook.entries.length) alert('Импортировано', `${ch.name}: встроенный лорбук (${ch.lorebook.entries.length} записей) подключён к персонажу.`);
     router.push(`/character/${ch.id}`);
   } catch (e: any) {
-    Alert.alert('Ошибка импорта', e.message ?? String(e));
+    alert('Ошибка импорта', e.message ?? String(e));
   }
 }
 

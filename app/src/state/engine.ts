@@ -152,7 +152,7 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
     const m = c.messages.find((x) => x.id === target.id);
     if (!m) return;
     const sw = [...m.swipes];
-    sw[m.swipeIndex] = { ...sw[m.swipeIndex], text, model };
+    sw[m.swipeIndex] = { ...sw[m.swipeIndex], text, model, ...(final && finalTokens ? { tokens: finalTokens } : {}) };
     const now = Date.now();
     if (final || now - lastSave > 120) {
       lastSave = now;
@@ -160,6 +160,7 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
       onUpdate?.();
     }
   };
+  let finalTokens = 0;
   let firstMs = 0; // time until the first visible word of the answer
   try {
     const messages = await resolveImages(built.messages);
@@ -176,6 +177,7 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
     text = tm ? tm[1] + applyRegex(tm[3], s.regex, 'ai', false) : applyRegex(text, s.regex, 'ai', false);
     // Strip leading "Name:" the model sometimes adds in group chats.
     text = text.replace(new RegExp(`^\\s*${built.speaker.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s*`), '');
+    finalTokens = res.completionTokens ?? 0;
     write(text, true);
     const visibleEmpty = !stripThinking(text).trim();
     getState().setHeaders(prov.id, res.headers);

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { startChat } from '../../../src/ui/PersonaPicker';
-import { Alert, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useStore } from '../../../src/state/store';
 import { blankCharacter, characterToCardV2, characterToCardV3, characterToPng, BLANK_PNG_B64 } from '../../../src/core/cards';
@@ -12,6 +12,7 @@ import { Avatar, Btn, Card, Field, H, IconBtn, NumField, Row, Screen, T, Toggle,
 import { confirm, pickImageDataUri, shareFile } from '../../../src/ui/files';
 import { SmartImage } from '../../../src/ui/SmartImage';
 import { Ionicons } from '@expo/vector-icons';
+import { alert } from '../../../src/ui/Dialog';
 
 export default function CharacterEdit() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -116,7 +117,7 @@ export default function CharacterEdit() {
         <Btn small kind="ghost" title="JSON V3" onPress={() => exportCard('v3')} />
       </Row>
       {!isNew && <Btn kind="danger" icon="trash-outline" title="Удалить персонажа" style={{ marginTop: 24 }} onPress={() => confirm('Удалить персонажа?', ch.name, () => { useStore.getState().del('characters', ch.id); router.dismissTo('/characters'); })} />}
-      {isNew && <Btn title="Создать" style={{ marginTop: 16 }} onPress={() => { if (!ch.name.trim()) return Alert.alert('Укажите имя'); save(); router.replace(`/character/${ch.id}`); }} />}
+      {isNew && <Btn title="Создать" style={{ marginTop: 16 }} onPress={() => { if (!ch.name.trim()) return alert('Укажите имя'); save(); router.replace(`/character/${ch.id}`); }} />}
     </Screen>
   );
 }
