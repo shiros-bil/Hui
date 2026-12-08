@@ -1,5 +1,6 @@
 // Chat Engine: generation, swipes, continue, stop, branches, summarization. Provider-agnostic.
 import { detectMechanics } from '../core/mechanics';
+import { stripDashes } from '../core/dashes';
 import { fetch as expoFetch } from 'expo/fetch';
 import type { Attachment, Character, Chat, Message, ProviderConfig, SamplingParams } from '../core/types';
 import type { ChatMsg } from '../core/providers';
@@ -187,7 +188,8 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
     let text = prefix + res.text;
     // Regex scripts work on the visible answer only, so they can't cut into a <think> block.
     const tm = text.match(/^(\s*<(think|thinking|reasoning)>[\s\S]*?<\/\2>\s*)([\s\S]*)$/i);
-    text = tm ? tm[1] + applyRegex(tm[3], s.regex, 'ai', false) : applyRegex(text, s.regex, 'ai', false);
+    const clean = (v: string) => { const r = applyRegex(v, s.regex, 'ai', false); return s.settings.noDashes ? stripDashes(r) : r; };
+    text = tm ? tm[1] + clean(tm[3]) : clean(text);
     // Strip leading "Name:" the model sometimes adds in group chats.
     text = text.replace(new RegExp(`^\\s*${built.speaker.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s*`), '');
     finalTokens = res.completionTokens ?? 0;

@@ -87,6 +87,7 @@ export default function Appearance() {
       <Group>
         <NumField label="Размер текста" value={Math.round(s.fontScale * 100) / 100} step={0.05} min={0.8} max={1.6} onChange={(v) => set({ fontScale: v })} />
         <Toggle label="Аватары" value={s.showAvatars} onChange={(v) => set({ showAvatars: v })} />
+        <Toggle label="Без тире" hint="Убирать из ответов ИИ тире (— и –): заменяются запятыми. Дефисы в словах (кто-то) остаются" value={s.noDashes} onChange={(v) => set({ noDashes: v })} />
         <Toggle label="Время сообщений" hint="Время отправки под каждым сообщением" value={s.showMsgTime} onChange={(v) => set({ showMsgTime: v })} />
         <Toggle label="Токены сообщений" hint="Сколько токенов в каждом сообщении" value={s.showMsgTokens} onChange={(v) => set({ showMsgTokens: v })} />
         <Toggle label="Мысли модели" hint="Размышления reasoning-моделей свёрнутым блоком над ответом" value={s.showThinking} onChange={(v) => set({ showThinking: v })} />

@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import type { AppSettings, Character, Chat, Lorebook, Persona, PromptPreset, ProviderConfig, RegexScript, UsageRecord } from '../core/types';
 import { loadAll, put, remove, clearColl } from '../core/db';
-import { defaultPreset, OLD_DEFAULT_MAINS } from '../core/prompt';
+import { defaultPreset, OLD_DEFAULT_JAILBREAKS, OLD_DEFAULT_MAINS } from '../core/prompt';
 import { sessionId, uid } from '../core/util';
 
 /** Built-in regex scripts installed on first launch (user can edit/delete them). */
@@ -17,7 +17,7 @@ export function builtinRegex(): RegexScript[] {
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark', fontScale: 1, bubbleStyle: 'bubbles', showAvatars: true, allowHtml: true, userName: 'User',
   charsPerToken: 3.5, summarizeEvery: 0, autoTrim: true, chubNsfw: false, opencodeUsageUrl: '', promptCache: true,
-  autoTranslate: true, showThinking: false, confirmDelete: true, allowScripts: true, askHtmlAi: true, showMsgTime: false, showMsgTokens: false, blurNsfw: true, upscaleImages: true,
+  autoTranslate: true, showThinking: false, confirmDelete: true, allowScripts: true, askHtmlAi: true, noDashes: true, showMsgTime: false, showMsgTokens: false, blurNsfw: true, upscaleImages: true,
 };
 
 type Coll = 'characters' | 'personas' | 'lorebooks' | 'presets' | 'providers' | 'chats' | 'regex';
@@ -48,9 +48,10 @@ export const useStore = create<State>((set, get) => ({
     if (!presets.length) { const p = defaultPreset(); put('presets', p.id, p); presets = [p]; }
     // Upgrade untouched defaults: old short main prompt, and the old 600-token reply limit (too small for reasoning models).
     presets = presets.map((p) => {
-      if (!OLD_DEFAULT_MAINS.includes(p.main)) return p;
+      const oldMain = OLD_DEFAULT_MAINS.includes(p.main), oldJb = OLD_DEFAULT_JAILBREAKS.includes(p.jailbreak);
+      if (!oldMain && !oldJb) return p;
       const d = defaultPreset();
-      const n = { ...p, main: d.main, jailbreak: p.jailbreak.trim() ? p.jailbreak : d.jailbreak }; put('presets', n.id, n); return n;
+      const n = { ...p, main: oldMain ? d.main : p.main, jailbreak: oldJb || !p.jailbreak.trim() ? d.jailbreak : p.jailbreak }; put('presets', n.id, n); return n;
     });
     const providersRaw = loadAll<ProviderConfig>('providers').map((p) => (p.maxContext === 16384 ? (() => { const n = { ...p, maxContext: 120000 }; put('providers', n.id, n); return n; })() : p)).map((p) => {
       if (p.params?.maxTokens !== 600 && p.params?.maxTokens !== 2048) return p; // untouched old defaults

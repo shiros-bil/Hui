@@ -244,6 +244,7 @@ export interface AppSettings {
   autoTranslate: boolean; // Google Translate of imported cards / Chub catalog into the phone language
   showThinking: boolean; // show model reasoning (<think>) collapsed in chat
   confirmDelete: boolean; // ask before deleting characters / chats
+  noDashes: boolean; // remove — / – used as punctuation from AI replies
   askHtmlAi: boolean; // warn before card HTML sends a hidden request to the AI
   allowScripts: boolean; // run author HTML/CSS/JS (menus, panels) in a sandboxed frame
   showMsgTime: boolean; // time under each chat message

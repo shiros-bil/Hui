@@ -422,3 +422,12 @@ test('translateMessage: translates leftover lines only, keeps code/style/macros'
   assert.equal(sent.length, 2);
   assert.ok(sent.every((q) => !q.includes('color:red') && !q.includes('Она смотрит')));
 });
+
+test('stripDashes keeps hyphens, lists, ranges and code', async () => {
+  const { stripDashes } = await import('../dashes');
+  assert.equal(stripDashes('*Она замерла — словно что-то услышала.*'), '*Она замерла, словно что-то услышала.*');
+  assert.equal(stripDashes('— Привет, — сказала она.'), 'Привет, сказала она.');
+  assert.equal(stripDashes('Кто-то в 10–12.'), 'Кто-то в 10-12.');
+  assert.equal(stripDashes('- пункт\n- второй'), '- пункт\n- второй');
+  assert.equal(stripDashes('```\na — b\n```'), '```\na — b\n```');
+});
