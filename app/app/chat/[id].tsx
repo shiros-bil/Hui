@@ -1,6 +1,6 @@
 import { ChatCommandMenu, ContextCommandNotice } from '../../src/ui/ChatCommands';
 import { contextVersion, parseChatCommand, type ChatCommand, type ContextCommand } from '../../src/core/chatCommands';
-import { activeAttachments } from '../../src/core/fileTools';
+import { activeAttachments, fileToolStreamingText, hasFileToolOutput } from '../../src/core/fileTools';
 import { shareFile } from '../../src/ui/files';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, AppState, Dimensions, Image, Keyboard, StyleSheet, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
@@ -10,7 +10,7 @@ import { router, Stack, useLocalSearchParams, useFocusEffect } from 'expo-router
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
-import { clearChatContext, compactChatContext, branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, appFetch, sendUserMessage, setSwipe, stopGeneration, subscribeGeneration, updateMessage, buildFor } from '../../src/state/engine';
+import { recoverMessageFiles, clearChatContext, compactChatContext, branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, appFetch, sendUserMessage, setSwipe, stopGeneration, subscribeGeneration, updateMessage, buildFor } from '../../src/state/engine';
 import { needsFrame, renderFrameHtml, renderMarkdown } from '../../src/core/markdown';
 
 const rawCache = new Map<string, string>();
@@ -97,7 +97,7 @@ export default function ChatScreen() {
     const payload = chat.messages.filter((m) => !m.hidden).map((m) => {
       const raw = m.swipes[m.swipeIndex]?.text ?? '';
       const streaming = gen && m.id === last.id;
-      const displayRaw = streaming && s.fileTools ? raw.replace(/^```ai-files\s*\n[\s\S]*$/m, 'Подготовка файлов…') : raw;
+      const displayRaw = streaming && s.fileTools ? fileToolStreamingText(raw) : raw;
       const disp = applyRegex(m.role === 'assistant' ? formatThinking(displayRaw, s.showThinking, streaming) : displayRaw, regex, 'display', m.role === 'user');
       const key = `${s.allowHtml ? 1 : 0}|${disp}`;
       let html = htmlCache.get(key);
@@ -350,6 +350,7 @@ export default function ChatScreen() {
             {M && <>
               <T color={c.sub} size={12} numberOfLines={2} style={{ margin: 6 }}>{M.name}: {M.swipes[M.swipeIndex]?.text}</T>
               {([
+                ...(s.fileTools && M.role === 'assistant' && hasFileToolOutput(stripThinking(M.swipes[M.swipeIndex]?.text ?? '')) ? [['document-attach-outline', 'Получить файлы из ответа', () => run(Promise.resolve(recoverMessageFiles(chat.id, M.id)))]] : []),
                 ...activeAttachments(M).filter(a => a.kind === 'text').map(a => ['document-outline', 'Сохранить: ' + a.name, () => shareFile(a.name, a.text ?? '', a.mime).catch(e => alert('Ошибка сохранения', String(e)))]),
                 ['copy-outline', 'Копировать', () => Clipboard.setStringAsync(M.swipes[M.swipeIndex]?.text ?? '')],
                 ...(M.swipes[M.swipeIndex]?.original !== undefined ? [['language-outline', 'Показать оригинал (до перевода)', () => updateMessage(chat.id, M.id, (x) => ({ ...x, swipes: x.swipes.map((w, i) => (i === x.swipeIndex && w.original !== undefined ? { ...w, text: w.original, original: undefined } : w)) }))]] : []),

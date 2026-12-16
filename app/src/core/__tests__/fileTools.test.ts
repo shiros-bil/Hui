@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyFileTools, FILE_FORMATS, activeAttachments } from '../fileTools';
+import { applyFileTools, FILE_FORMATS, activeAttachments, hasFileToolOutput, fileToolStreamingText } from '../fileTools';
 
 const block = (ops: unknown) => '```ai-files\n' + JSON.stringify(ops) + '\n```';
 let serial = 0;
@@ -39,4 +39,49 @@ test('reattaches files and selects only the active swipe', () => {
   const source = { id: 'x', kind: 'text' as const, name: 'a.txt', text: 'hello', mime: 'text/plain', size: 5 };
   assert.equal(applyFileTools(block([{ op: 'attach', id: 'x' }]), [source], id).attachments[0].text, 'hello');
   assert.deepEqual(activeAttachments({ attachments: [], swipeIndex: 1, swipes: [{ attachments: [source] }, {}] } as any), []);
+});
+
+const dsml = (ops: unknown, wrapper = 'calls', bars = '｜', name = 'files') => `<${bars}DSML${bars}${wrapper}>\n<${bars}DSML${bars}invoke name="${name}">\n<${bars}DSML${bars}parameter name="input" string="false">${JSON.stringify(ops)}</${bars}DSML${bars}parameter>\n</${bars}DSML${bars}invoke>\n</${bars}DSML${bars}${wrapper}>`;
+
+test('DeepSeek screenshot creates summa.txt instead of displaying raw DSML', () => {
+  const response = dsml([{ op: 'create', name: 'summa.txt', text: '1100 + 2938 = 4038\n' }]);
+  const r = applyFileTools(response, [], id);
+  assert.deepEqual(r.errors, []);
+  assert.equal(r.attachments[0]?.name, 'summa.txt');
+  assert.equal(r.attachments[0]?.text, '1100 + 2938 = 4038\n');
+  assert.equal(r.text, ''); assert.equal(hasFileToolOutput(response), true);
+});
+
+test('supports both DSML wrappers and spaced ASCII delimiters while preserving surrounding prose', () => {
+  for (const wrapper of ['calls', 'function_calls']) {
+    const response = 'Готово.\n' + dsml([{ op: 'create', name: 'a.md', text: '# a' }], wrapper, ' | ') + '\nСкачайте файл.';
+    const r = applyFileTools(response, [], id);
+    assert.deepEqual(r.errors, []); assert.equal(r.attachments.length, 1);
+    assert.equal(r.text, 'Готово.\n\nСкачайте файл.');
+  }
+});
+
+test('rejects unknown, malformed and incomplete DSML without creating files', () => {
+  const op = [{ op: 'create', name: 'a.txt', text: 'x' }];
+  for (const response of [dsml(op, 'calls', '｜', 'shell'), dsml(op).replace('name="input"', 'name="other"'), dsml(op).replace('[{', 'INVALID[{')]) {
+    const r = applyFileTools(response, [], id);
+    assert.equal(r.attachments.length, 0); assert.equal(r.errors.length, 1); assert.equal(r.text, response);
+  }
+  const incomplete = dsml(op).replace('</｜DSML｜calls>', '');
+  assert.equal(hasFileToolOutput(incomplete), false);
+  assert.equal(applyFileTools(incomplete, [], id).attachments.length, 0);
+});
+
+test('fenced files containing literal DSML remain data and mixed blocks share operation limits', () => {
+  const literal = dsml([{ op: 'create', name: 'unexpected.txt', text: 'x' }]);
+  const r = applyFileTools(block([{ op: 'create', name: 'example.txt', text: literal }]), [], id);
+  assert.equal(r.attachments.length, 1); assert.equal(r.attachments[0].text, literal);
+  const ops = Array.from({ length: 8 }, (_, i) => ({ op: 'create', name: i + '.txt', text: 'x' }));
+  const limited = applyFileTools(block(ops) + '\n' + dsml([ops[0]]), [], id);
+  assert.equal(limited.attachments.length, 8); assert.equal(limited.errors.length, 1);
+});
+
+test('streaming masks incomplete DSML until final processing', () => {
+  assert.equal(fileToolStreamingText('Ответ\n<｜DSML｜calls>\n<｜DSML｜invoke'), 'Ответ\nПодготовка файлов…');
+  assert.equal(fileToolStreamingText('```ai-files\n['), 'Подготовка файлов…');
 });

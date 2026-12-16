@@ -298,6 +298,23 @@ export async function sendHiddenPrompt(chatId: string, text: string, onUpdate?: 
   return generate(chatId, { type: 'new' }, onUpdate);
 }
 
+/** Recover textual file calls from an older model reply without requesting a new generation. */
+export function recoverMessageFiles(chatId: string, messageId: string): string | null {
+  if (!getState().settings.fileTools) return 'Включите файловый инструмент в настройках.';
+  if (isGenerating(chatId)) return 'Дождитесь окончания генерации.';
+  const chat = liveChat(chatId);
+  const index = chat?.messages.findIndex(m => m.id === messageId) ?? -1;
+  if (!chat || index < 0) return 'Сообщение не найдено';
+  const message = chat.messages[index];
+  if (message.role !== 'assistant') return 'Выберите ответ ИИ.';
+  const swipe = message.swipes[message.swipeIndex];
+  const result = applyFileTools(stripThinking(swipe?.text ?? ''), fileToolSources(chat.messages.slice(0, index + 1)), uid);
+  if (result.errors.length) return result.errors.join(' ');
+  if (!result.attachments.length) return 'В ответе нет завершённого файлового вызова.';
+  updateMessage(chatId, messageId, m => ({ ...m, swipes: m.swipes.map((w, i) => i === m.swipeIndex ? { ...w, text: result.text || 'Файлы готовы.', attachments: [...(w.attachments ?? []), ...result.attachments] } : w) }));
+  return null;
+}
+
 export function updateMessage(chatId: string, messageId: string, fn: (m: Message) => Message | null) {
   const c = liveChat(chatId);
   if (!c) return;
