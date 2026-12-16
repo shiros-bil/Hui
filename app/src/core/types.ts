@@ -140,6 +140,7 @@ export interface ProviderConfig {
 }
 
 export interface Swipe {
+  attachments?: Attachment[];
   text: string;
   model?: string;
   tokens?: number; // completion tokens reported by the API
@@ -245,6 +246,7 @@ export interface UsageRecord {
 }
 
 export interface AppSettings {
+  fileTools?: boolean;
   theme: 'dark' | 'light';
   fontScale: number;
   bubbleStyle: 'bubbles' | 'flat';
@@ -273,3 +275,4 @@ export interface AppSettings {
   upscaleImages: boolean; // sharpen/upscale low-res avatars and covers on the fly
   regexOffV1?: boolean; // one-time: built-in regex scripts switched off
 }
+

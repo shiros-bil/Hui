@@ -1,12 +1,16 @@
+import { ChatCommandMenu, ContextCommandNotice } from '../../src/ui/ChatCommands';
+import { contextVersion, parseChatCommand, type ChatCommand, type ContextCommand } from '../../src/core/chatCommands';
+import { activeAttachments } from '../../src/core/fileTools';
+import { shareFile } from '../../src/ui/files';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, AppState, Dimensions, Image, Keyboard, StyleSheet, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
-import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, appFetch, sendUserMessage, setSwipe, stopGeneration, subscribeGeneration, updateMessage, buildFor } from '../../src/state/engine';
+import { clearChatContext, compactChatContext, branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, appFetch, sendUserMessage, setSwipe, stopGeneration, subscribeGeneration, updateMessage, buildFor } from '../../src/state/engine';
 import { needsFrame, renderFrameHtml, renderMarkdown } from '../../src/core/markdown';
 
 const rawCache = new Map<string, string>();
@@ -50,6 +54,9 @@ export default function ChatScreen() {
   const web = useRef<WebView>(null);
   const [ready, setReady] = useState(false);
   const [text, setText] = useState('');
+  const [pendingContext, setPendingContext] = useState<{ command: ContextCommand; chatId: string; version: string; token: number } | null>(null);
+  useEffect(() => { setPendingContext(null); }, [id]);
+  useFocusEffect(useCallback(() => () => setPendingContext(null), [id]));
   const [atts, setAtts] = useState<Attachment[]>([]);
   const [attBusy, setAttBusy] = useState(false);
   const sentAtt = useRef(new Set<string>());
@@ -90,13 +97,14 @@ export default function ChatScreen() {
     const payload = chat.messages.filter((m) => !m.hidden).map((m) => {
       const raw = m.swipes[m.swipeIndex]?.text ?? '';
       const streaming = gen && m.id === last.id;
-      const disp = applyRegex(m.role === 'assistant' ? formatThinking(raw, s.showThinking, streaming) : raw, regex, 'display', m.role === 'user');
+      const displayRaw = streaming && s.fileTools ? raw.replace(/^```ai-files\s*\n[\s\S]*$/m, 'Подготовка файлов…') : raw;
+      const disp = applyRegex(m.role === 'assistant' ? formatThinking(displayRaw, s.showThinking, streaming) : displayRaw, regex, 'display', m.role === 'user');
       const key = `${s.allowHtml ? 1 : 0}|${disp}`;
       let html = htmlCache.get(key);
       if (html === undefined) { html = renderMarkdown(disp, s.allowHtml); if (htmlCache.size > 2000) htmlCache.clear(); htmlCache.set(key, html); }
       const frame = !streaming && s.allowHtml && needsFrame(disp) ? frameCache(disp, s.allowScripts && m.role === 'assistant') : undefined;
       let att: string | undefined;
-      if (m.attachments?.length && !sentAtt.current.has(m.id)) { sentAtt.current.add(m.id); att = attHtml(m.attachments); }
+      att = attHtml(activeAttachments(m));
       const sw = m.swipes[m.swipeIndex];
       const meta = streaming ? '' : [s.showMsgTime ? when(m.role === 'assistant' ? sw?.createdAt ?? m.createdAt : m.createdAt) : '', s.showMsgTokens ? `${sw?.tokens ?? Math.ceil(stripThinking(raw).length / s.charsPerToken)} ток.` : ''].filter(Boolean).join(' · ');
       return { id: m.id, role: m.role, name: m.name, html: frame !== undefined ? '' : html, ...(frame !== undefined ? { frame } : {}), meta, ...(att !== undefined ? { att } : {}), si: m.swipeIndex, swipes: m.swipes.length, pinned: m.pinned, excluded: m.excluded, streaming: gen && m.id === last.id, canSwipe: m.role === 'assistant' && m.id === last.id, trb: !!trBusy[m.id], tro: sw?.original !== undefined, avatarKey: m.role === 'user' ? 'user' : m.characterId };
@@ -106,7 +114,7 @@ export default function ChatScreen() {
     const scroll = lastLen.current < 0 || (chat.messages.length > lastLen.current && fresh);
     lastLen.current = chat.messages.length;
     web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)},${scroll});true;`);
-  }, [ready, chat, generating, trBusy, regex, s.allowHtml, s.allowScripts, s.showThinking, s.showMsgTime, s.showMsgTokens]); // eslint-disable-line
+  }, [ready, chat, generating, trBusy, regex, s.allowHtml, s.allowScripts, s.showThinking, s.showMsgTime, s.showMsgTokens, s.fileTools]); // eslint-disable-line
 
   const music = useMusicState();
   const musicKey = useStore((st) => { const ch = st.chats.find((x) => x.id === id); return ch ? chatMusic(ch, st.characters).tracks.map((t) => t.id).join() : ''; });
@@ -135,7 +143,41 @@ export default function ChatScreen() {
     if (err) alert('Ошибка генерации', err);
   };
 
+  const executeCommand = (command: ChatCommand) => {
+    if (command === 'help') { setText('/'); return; }
+    if (command === 'stop') { stopGeneration(chat.id); setPendingContext(null); setQueued(null); setText(''); return; }
+    if (busy || pendingContext || queued) { alert('Команда недоступна', 'Дождитесь окончания действия или отмените его.'); return; }
+    if (command === 'clear' || command === 'compact') {
+      const current = useStore.getState().chats.find(ch => ch.id === chat.id);
+      if (!current) return;
+      setText('');
+      setPendingContext({ command, chatId: chat.id, version: contextVersion(current), token: Date.now() });
+      return;
+    }
+    if (command === 'context') { setText(''); router.push(`/context/${chat.id}`); return; }
+    if (command === 'retry') {
+      const last = chat.messages[chat.messages.length - 1];
+      if (!last || last.role !== 'assistant') { alert('Нет ответа для повторной генерации'); return; }
+      setText(''); run(generate(chat.id, { type: 'swipe', messageId: last.id }, tick));
+    }
+  };
+
+  const commitContextCommand = () => {
+    const pending = pendingContext;
+    setPendingContext(null);
+    if (!pending || pending.chatId !== chat.id) return;
+    run(pending.command === 'clear'
+      ? Promise.resolve(clearChatContext(chat.id, pending.version))
+      : compactChatContext(chat.id, pending.version));
+  };
+
   const send = () => {
+    const command = parseChatCommand(text);
+    if (command) { executeCommand(command); return; }
+    if (text.trim() === '/') { setText('/'); return; }
+    if (/^\/[a-z]+(?:\s|$)/i.test(text.trim())) { alert('Неизвестная команда', 'Введите /help для списка команд.'); return; }
+    if (pendingContext) { alert('Ожидается изменение контекста', 'Отмените команду или дождитесь её выполнения.'); return; }
+
     if (attBusy || (!text.trim() && !atts.length)) { if (!busy && !attBusy) run(sendUserMessage(chat.id, '', tick)); return; }
     const t = text, a = atts;
     setText(''); setAtts([]);
@@ -252,6 +294,8 @@ export default function ChatScreen() {
       />
       </View>
       <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: (kb > 0 ? kb : ins.bottom) + 8, backgroundColor: c.bg }}>
+        {pendingContext?.chatId === chat.id && <ContextCommandNotice key={pendingContext.token} command={pendingContext.command} onCancel={() => setPendingContext(null)} onCommit={commitContextCommand} />}
+        <ChatCommandMenu input={text} blocked={busy || !!pendingContext || !!queued} onSelect={executeCommand} />
         {queued && (
           <Pressable onPress={() => { setText(queued.text); setAtts(queued.atts); setQueued(null); }} style={{ alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 8, maxWidth: '85%' }}>
             <Ionicons name="time-outline" size={14} color={c.sub} />
@@ -306,6 +350,7 @@ export default function ChatScreen() {
             {M && <>
               <T color={c.sub} size={12} numberOfLines={2} style={{ margin: 6 }}>{M.name}: {M.swipes[M.swipeIndex]?.text}</T>
               {([
+                ...activeAttachments(M).filter(a => a.kind === 'text').map(a => ['document-outline', 'Сохранить: ' + a.name, () => shareFile(a.name, a.text ?? '', a.mime).catch(e => alert('Ошибка сохранения', String(e)))]),
                 ['copy-outline', 'Копировать', () => Clipboard.setStringAsync(M.swipes[M.swipeIndex]?.text ?? '')],
                 ...(M.swipes[M.swipeIndex]?.original !== undefined ? [['language-outline', 'Показать оригинал (до перевода)', () => updateMessage(chat.id, M.id, (x) => ({ ...x, swipes: x.swipes.map((w, i) => (i === x.swipeIndex && w.original !== undefined ? { ...w, text: w.original, original: undefined } : w)) }))]] : []),
                 ['create-outline', 'Редактировать', () => setEdit({ m: M, text: M.swipes[M.swipeIndex]?.text ?? '' })],
@@ -404,3 +449,4 @@ function SendButton({ busy, hasText, onSend, onStop }: { busy: boolean; hasText:
     </Pressable>
   );
 }
+

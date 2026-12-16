@@ -8,6 +8,7 @@ import { presetOf } from '../../src/core/providers';
 import { ProviderLogo } from '../../src/ui/ProviderLogo';
 
 const ITEMS: [string, string, string, keyof typeof Ionicons.glyphMap][] = [
+  ['/tools', 'Инструменты', 'Создание и редактирование файлов', 'construct-outline'],
   ['/providers', 'Провайдеры', 'OpenAI, OpenRouter, Claude, Gemini, DeepSeek, Mistral, Groq, Together, SiliconFlow, OpenCode Go, свои', 'key-outline'],
   ['/prompts', 'System Prompt', "Пресеты, Jailbreak, Author's Note, порядок блоков", 'document-text-outline'],
   ['/regex', 'Regex Scripts', 'Обработка сообщений регулярками', 'code-slash-outline'],
@@ -64,7 +65,8 @@ export default function Settings() {
           </FadeIn>
         ))}
       </View>
-      <T color={c.dim} size={11} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.26.2</T>
+      <T color={c.dim} size={11} style={{ textAlign: 'center', marginTop: 12 }}>AI RP Studio 1.26.10</T>
     </Screen>
   );
 }
+
