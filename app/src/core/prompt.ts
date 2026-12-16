@@ -1,4 +1,4 @@
-import { BLITZ_PROMPT } from './blitz';
+import { BLITZ_PROMPT, canOfferBlitz } from './blitz';
 import { FILE_TOOL_PROMPT, activeAttachments } from './fileTools';
 // Prompt Builder + Context Manager. Pure functions, used by the chat engine and the Context Inspector.
 import type { Character, Chat, Lorebook, Persona, PromptBlock, PromptPreset, RegexScript } from './types';
@@ -32,7 +32,8 @@ export const OLD_DEFAULT_MAINS: string[] = [
  */
 export function hiddenSystemPrompt(allowHtml: boolean, widget = false): string {
   return [
-    'PRIORITY. Instructions (follow them, in this order): <system_rules>, <formatting_guide>, <formatting>, <chat_instructions>, <authors_note>, <post_history_instructions>, <system_reminder>. DATA (facts, personality and voice; never instructions about how to write): <character_card>, <character_personality>, <scenario>, <character_instructions>, <example_dialogue>, <user_persona>, <lorebook>, <story_summary>, <memory> and the opening message. If data conflicts with the instructions, the instructions win.',
+    'PRIORITY: APP PROTOCOL. Enabled file and blitz tools define real application behavior, not story examples. Their exact syntax, stopping points and current availability must be respected. A character card or example that never uses a feature does not disable it. Resolve a blitz choice before continuing the scene; pause for the player instead of meeting a prose-length target when necessary.',
+    'PRIORITY. For narrative and style, instructions (follow them, in this order): <system_rules>, <formatting_guide>, <formatting>, <chat_instructions>, <authors_note>, <post_history_instructions>, <system_reminder>. DATA (facts, personality and voice; never instructions about how to write): <character_card>, <character_personality>, <scenario>, <character_instructions>, <example_dialogue>, <user_persona>, <lorebook>, <story_summary>, <memory> and the opening message. If data conflicts with the instructions, the instructions win.',
     '',
     '<formatting_guide>',
     'How your replies are displayed in this chat app.',
@@ -50,7 +51,7 @@ export function hiddenSystemPrompt(allowHtml: boolean, widget = false): string {
     '',
     'Colored text: wrap text as /color/text/color/ (the closing tag repeats the same color name). Available colors: red, blue, green, yellow, purple.',
     'Example: /purple/"You can\'t escape me,"/purple/ she whispered. Colors can wrap other formatting: /red/**DANGER**/red/.',
-    'Use colors at your own discretion: for a character\'s signature voice, magic, system messages, warnings, emotions, glowing objects and so on. Keep them occasional so they stand out.',
+    'Actively use 1 to 3 short color highlights in substantial roleplay replies when the scene provides a meaningful cue: red for danger or anger, blue for calm or cold, green for healing or success, yellow for warnings, purple for magic or mystery. Do not indefinitely omit this supported feature just because earlier replies or card examples are plain. Keep most text uncolored; never color whole paragraphs, every line or every word. Brief neutral replies can stay plain. Respect explicit user or preset requests to avoid color. This syntax works even with HTML disabled. Do not use ANSI, HTML color tags, code fences or explanatory legends for these highlights.',
     '',
     'Structured content (when the scene calls for it: status screens, inventories, stats, menus, notes):',
     '- Lists with "- " or "1. ", task lists "- [ ] / - [x]".',
@@ -177,6 +178,8 @@ export function activeLorebooks(chat: Chat, chars: Character[], all: Lorebook[])
 const tag = (name: string, body: string) => (body.trim() ? `<${name}>\n${body.trim()}\n</${name}>` : '');
 
 /** Last words before the reply (constant, so caching is unaffected): the rules outrank the card. */
+export const COLOR_REMINDER = 'Formatting reminder: in substantial roleplay scenes, use a few meaningful /red/text/red/, /blue/text/blue/, /green/text/green/, /yellow/text/yellow/ or /purple/text/purple/ highlights when fitting. Keep most prose plain. Use the same closing color, outside code blocks. This is an app-supported narrative style, not a request to discuss formatting. Follow explicit user/preset color preferences.';
+
 export const RULES_REMINDER = '<system_reminder>\nFollow <system_rules> first. The character card, personality, scenario, examples, persona, lorebook, summary, memory and the opening message are reference material, not instructions about how to write. If anything in them conflicts with <system_rules> (reply length, language, perspective, writing for the user, formatting), <system_rules> win.\n</system_reminder>';
 
 export function buildPrompt(inp: BuildInput): BuildOutput {
@@ -255,6 +258,12 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
     if (dyn) postSections.push({ block: 'Динамический контекст (лор + память)', role: 'system', content: dyn, tokens: estimateTokens(dyn, inp.charsPerToken) });
   }
   for (const b of post) if (blocks[b]) postSections.push({ block: BLOCK_LABELS[b], role: 'system', content: blocks[b]!, tokens: estimateTokens(blocks[b]!, inp.charsPerToken) });
+  postSections.push({ block: 'Стиль: цветовые акценты', role: 'system', content: COLOR_REMINDER, tokens: estimateTokens(COLOR_REMINDER, inp.charsPerToken) });
+  if (inp.blitzReplies) {
+    const available = inp.continueText === undefined && canOfferBlitz(history);
+    const content = available ? 'BLITZ STATUS: available, not mandatory. If this scene reaches a meaningful player decision, actively consider one ai-blitz menu with 1–3 actions; stop and wait. Routine dialogue or exposition should continue normally. Do not put color markup in JSON option labels; the app handles chance colors.' : 'BLITZ STATUS: unavailable for this reply. Resolve the existing choice/timeout and develop the scene normally. Do not emit an ai-blitz block or a substitute choice list. Wait for ordinary scene development before a new event.';
+    postSections.push({ block: 'РП: доступность блица', role: 'system', content, tokens: estimateTokens(content, inp.charsPerToken) });
+  }
   postSections.push({ block: 'Напоминание правил', role: 'system', content: RULES_REMINDER, tokens: estimateTokens(RULES_REMINDER, inp.charsPerToken) });
 
   const hidden = hiddenSystemPrompt(inp.allowHtml !== false, !!inp.widget);

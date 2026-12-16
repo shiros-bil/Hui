@@ -119,7 +119,8 @@ test('prompt: macros, persona, lore, author note depth, pinned, context trimming
   assert.ok(out.droppedMessages > 0);
   assert.ok(all.includes('msg 0 '), 'pinned message kept');
   const an = out.messages.findIndex((m) => m.content.includes('Be dark'));
-  assert.ok(an > out.messages.length - 7) // + default post-history language reminder;
+  assert.ok(an >= 0);
+  assert.ok(out.messages.slice(an + 1).filter(m => m.role !== 'system').length <= 2, 'author note keeps its history depth despite extra reminders');
   assert.ok(out.totalTokens <= 3000);
 });
 
@@ -494,4 +495,17 @@ test('blitz result cards render with HTML disabled and retain escaped actions', 
     assert.match(renderMarkdown('> ⏱ Не успел среагировать', html), /ВРЕМЯ ВЫШЛО/);
     assert.ok(!renderMarkdown('> Regular quote', html).includes('blitz-result'));
   }
+});
+
+test('color rules reach the leading system and the reply reminder; blitz availability follows history', () => {
+  const ch = blankCharacter({ id: 'a', name: 'Alice' });
+  const build = (chat: Chat, enabled = true, continueText?: string) => buildPrompt({ chat, characters: [ch], speaker: ch, userName: 'U', preset: defaultPreset(), lorebooks: [], regex: [], maxContext: 16000, maxResponse: 1000, charsPerToken: 4, blitzReplies: enabled, continueText });
+  const ready = build(chatWith([['user', 'A threat appears']]));
+  assert.ok(ready.messages[0].content.includes('Actively use 1 to 3 short color highlights'));
+  assert.ok(ready.sections.some(s => s.block === 'Стиль: цветовые акценты' && s.content.includes('/red/text/red/')));
+  assert.ok(ready.sections.some(s => s.content.includes('BLITZ STATUS: available')));
+  const cooldown = build(chatWith([['assistant', '> ✓ Выбрано: Dodge'], ['user', 'Continue']]));
+  assert.ok(cooldown.sections.some(s => s.content.includes('BLITZ STATUS: unavailable')));
+  assert.ok(build(chatWith([]), true, 'Scene').sections.some(s => s.content.includes('BLITZ STATUS: unavailable')));
+  assert.ok(!build(chatWith([]), false).sections.some(s => /BLITZ STATUS|RP mechanic: Blitz/.test(s.content)));
 });

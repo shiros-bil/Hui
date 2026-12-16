@@ -1,4 +1,4 @@
-import { chooseBlitz, expireBlitz, readBlitz } from '../core/blitz';
+import { blitzDisplay, canOfferBlitz, chooseBlitz, expireBlitz, readBlitz } from '../core/blitz';
 import { clearedContext, compactedContext, compactMessageIds, contextVersion, summaryChunks } from '../core/chatCommands';
 import { activeAttachments, applyFileTools, fileToolSources } from '../core/fileTools';
 import { addChatTokenUsage, type TokenUsage } from '../core/tokenUsage';
@@ -242,6 +242,7 @@ async function generateReply(chatId: string, mode: Mode, ctl: AbortController, o
     }, appFetch);
     recordChatUsage(chatId, prov.id, res);
     let text = prefix + res.text;
+    if (s.settings.blitzReplies && (mode.type === 'continue' || !canOfferBlitz(chat.messages.slice(0, idx)))) text = blitzDisplay(text);
     if (s.settings.fileTools) {
       const result = applyFileTools(stripThinking(text), fileToolSources(chat.messages.slice(0, mode.type === 'continue' ? idx + 1 : idx)), uid);
       text = result.text;

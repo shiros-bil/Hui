@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BLITZ_PROMPT, readBlitz, chooseBlitz, expireBlitz, blitzRemaining, blitzDisplay } from '../blitz';
+import { BLITZ_PROMPT, readBlitz, chooseBlitz, expireBlitz, canOfferBlitz, blitzRemaining, blitzDisplay } from '../blitz';
 const menu = (value: unknown) => 'Сцена\n\n```ai-blitz\n' + JSON.stringify(value) + '\n```';
 const event = { situation: 'Что делать?', options: [{ label: 'Уклониться', chance: 70 }, { label: 'Защититься' }] };
 test('reads optional chance including zero, hides a partial streaming menu', () => {
@@ -44,4 +44,19 @@ test('timeout consumes the menu, records no chosen action and clamps elapsed tim
   assert.equal(blitzRemaining(6000, 1000), 5000);
   assert.equal(blitzRemaining(6000, 6000), 0);
   assert.equal(blitzRemaining(6000, 8000), 0);
+});
+
+test('blitz pauses for two ordinary replies after a choice, timeout or pending event', () => {
+  const make = (text: string, role = 'assistant', extra: any = {}): any => ({ role, swipes: [{ text }], swipeIndex: 0, ...extra });
+  for (const text of ['> ✓ Выбрано: Dodge', '> ⏱ Не успел среагировать', menu(event)]) {
+    const history = [make(text)];
+    assert.equal(canOfferBlitz(history), false);
+    history.push(make('Continue', 'user'), make('Consequence'));
+    assert.equal(canOfferBlitz(history), false);
+    history.push(make('Secret', 'assistant', { hidden: true }));
+    assert.equal(canOfferBlitz(history), false);
+    history.push(make('The scene develops'));
+    assert.equal(canOfferBlitz(history), true);
+  }
+  assert.equal(canOfferBlitz([]), true);
 });
