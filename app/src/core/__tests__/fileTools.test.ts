@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyFileTools, FILE_FORMATS, activeAttachments, hasFileToolOutput, fileToolStreamingText } from '../fileTools';
+import { applyFileTools, FILE_TOOL_PROMPT, FILE_FORMATS, activeAttachments, hasFileToolOutput, fileToolStreamingText } from '../fileTools';
 
 const block = (ops: unknown) => '```ai-files\n' + JSON.stringify(ops) + '\n```';
 let serial = 0;
@@ -84,4 +84,29 @@ test('fenced files containing literal DSML remain data and mixed blocks share op
 test('streaming masks incomplete DSML until final processing', () => {
   assert.equal(fileToolStreamingText('Ответ\n<｜DSML｜calls>\n<｜DSML｜invoke'), 'Ответ\nПодготовка файлов…');
   assert.equal(fileToolStreamingText('```ai-files\n['), 'Подготовка файлов…');
+});
+
+ test('the instructions example creates a real attachment with preserved newlines', () => {
+  const example = FILE_TOOL_PROMPT.match(/```ai-files\n[\s\S]*?\n```/);
+  assert.ok(example);
+  const result = applyFileTools(example[0], [], id);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.attachments.length, 1);
+  assert.equal(result.attachments[0].name, 'notes.txt');
+  assert.equal(result.attachments[0].text, 'First line\nSecond line');
+  assert.equal(result.text, '');
+});
+
+test('recovers a context-label echo only when the source ID, filename and contents match', () => {
+  const source = { id: 'source-1', kind: 'text' as const, name: 'test2.json', text: '{"message":"Я смогу создать файл","test":true}', mime: 'application/json', size: 65 };
+  const echo = '[Файл «test2.json»; id=source-1]\n```json\n' + source.text + '\n```';
+  const result = applyFileTools('Вот файл.\n' + echo, [source], id);
+  assert.equal(result.text, 'Вот файл.');
+  assert.equal(result.attachments.length, 1);
+  assert.equal(result.attachments[0].text, source.text);
+  assert.equal(result.attachments[0].name, source.name);
+  assert.equal(applyFileTools(echo, [], id).attachments.length, 0);
+  assert.equal(applyFileTools(echo.replace('test2.json', 'wrong.json'), [source], id).attachments.length, 0);
+  assert.equal(applyFileTools(echo.replace('true', 'false'), [source], id).attachments.length, 0);
+  assert.equal(applyFileTools(echo.slice(0, -3), [source], id).attachments.length, 0);
 });

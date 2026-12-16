@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { startChat } from '../../src/ui/PersonaPicker';
 import { FlatList, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -35,17 +35,22 @@ function ChatRow({ ch, hit, avatar, name, nested }: { ch: Chat; hit?: string; av
 
 interface Group { key: string; name: string; avatar?: string; charId?: string; chats: Chat[]; updatedAt: number }
 
-function GroupCard({ g, open, toggle, index }: { g: Group; open: boolean; toggle: () => void; index: number }) {
+function GroupCard({ g, open, toggle, index, dying, onDone }: { g: Group; open: boolean; toggle: () => void; index: number; dying: boolean; onDone: () => void }) {
   const { c } = useTheme();
+  const [deletingAll, setDeletingAll] = useState(false);
   return (
-    <FadeIn index={index}><Card style={{ paddingVertical: 10 }}>
-      <Pressable onPress={toggle}>
+    <FadeIn index={index}><DyingRow dying={dying || deletingAll} onDone={() => {
+      if (deletingAll) for (const chat of g.chats) useStore.getState().del('chats', chat.id);
+      onDone();
+    }}><Card style={{ paddingVertical: 10 }}>
+      <Pressable disabled={dying || deletingAll} onPress={toggle}>
         <Row>
           <Avatar uri={g.avatar} name={g.name} size={48} />
           <View style={{ flex: 1 }}>
             <T bold numberOfLines={1}>{g.name}</T>
             <T color={c.sub} size={12} numberOfLines={1}>{g.chats.length} {g.chats.length === 1 ? 'чат' : g.chats.length < 5 ? 'чата' : 'чатов'} · {preview(g.chats[0])}</T>
           </View>
+          <IconBtn icon="trash-outline" size={19} color={c.danger} disabled={dying || deletingAll} onPress={() => confirmDelete('Удалить все чаты?', g.name, () => setDeletingAll(true))} />
           {g.charId && <IconBtn icon="add" size={20} onPress={() => startChat([g.charId!])} />}
           <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={c.sub} />
         </Row>
@@ -53,7 +58,7 @@ function GroupCard({ g, open, toggle, index }: { g: Group; open: boolean; toggle
       {open && <View style={{ marginTop: 8, borderTopWidth: 1, borderTopColor: c.border, paddingTop: 6 }}>
         {g.chats.map((ch) => <ChatRow key={ch.id} ch={ch} avatar={g.avatar} name={g.name} nested />)}
       </View>}
-    </Card></FadeIn>
+    </Card></DyingRow></FadeIn>
   );
 }
 
@@ -76,6 +81,13 @@ export default function Chats() {
     }
     return [...m.values()];
   }, [chats, chars]);
+
+  // Keep removed groups mounted until their complete card has crumbled.
+  const [displayGroups, setDisplayGroups] = useState<Group[]>(groups);
+  useEffect(() => {
+    setDisplayGroups(previous => [...groups, ...previous.filter(g => !groups.some(live => live.key === g.key))]);
+  }, [groups]);
+  const finishGroup = (key: string) => { animateLayout(); setDisplayGroups(previous => previous.filter(g => g.key !== key)); };
 
   const hits = useMemo(() => !ql ? [] : [...chats].sort((a, b) => b.updatedAt - a.updatedAt).map((ch) => {
     if (ch.title.toLowerCase().includes(ql)) return { ch, hit: '' };
@@ -103,12 +115,13 @@ export default function Chats() {
         />
       ) : (
         <FlatList
-          data={groups}
+          removeClippedSubviews={false}
+          data={displayGroups}
           keyExtractor={(g) => g.key}
           contentContainerStyle={{ padding: 16, paddingBottom: 140 }}
           ListHeaderComponent={header}
           ListEmptyComponent={<Empty icon="chatbubbles-outline" title="Нет чатов" />}
-          renderItem={({ item, index }) => <GroupCard g={item} index={index} open={!!open[item.key]} toggle={() => toggle(item.key)} />}
+          renderItem={({ item, index }) => <GroupCard g={item} index={index} open={!!open[item.key]} toggle={() => toggle(item.key)} dying={!groups.some(g => g.key === item.key)} onDone={() => finishGroup(item.key)} />}
         />
       )}
     </View>

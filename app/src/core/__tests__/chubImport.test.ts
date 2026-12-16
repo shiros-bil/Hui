@@ -82,3 +82,10 @@ test('access denial is reported without trying other routes', async () => {
   }), /Доступ Chub запрещён/);
   assert.equal(calls, 1);
 });
+
+test('catalog cover wins over empty or stale metadata image URLs', async () => {
+  for (const max_res_url of ['', 'https://example.org/stale.webp']) {
+    const book = await chubImportLorebook(node, async () => ({ ok: true, json: async () => ({ node: { max_res_url, definition: { entries: [] } } }) }));
+    assert.equal(book.cover, node.avatar);
+  }
+});

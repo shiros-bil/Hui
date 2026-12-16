@@ -6,9 +6,10 @@ import { useStore } from '../../src/state/store';
 import { appFetch } from '../../src/state/engine';
 import { autoTranslateCharacter } from '../../src/state/autoTranslate';
 import { deviceLang, translateCached } from '../../src/core/translate';
-import { chubImportCharacter, chubImportLorebook, chubProfile, chubSearch, chubAuthorProjects, type ChubProfile, fetchAsDataUri, type ChubNode, type ChubSort } from '../../src/core/chub';
+import { chubImportCharacter, chubImportLorebook, chubProfile, chubSearchPage, chubAuthorProjects, type ChubProfile, fetchAsDataUri, type ChubNode, type ChubSort } from '../../src/core/chub';
 import { animateLayout, Avatar, Btn, Card, Chip, Empty, Row, STAR, T, useTheme } from '../../src/ui/kit';
 import { SmartImage } from '../../src/ui/SmartImage';
+import { Pagination } from '../../src/ui/Pagination';
 import { HtmlBlock } from '../../src/ui/HtmlBlock';
 import { importCharacterFile } from './characters';
 import { importLorebookFile } from './lorebooks';
@@ -20,6 +21,7 @@ const SORTS: { value: ChubSort; label: string; icon: keyof typeof Ionicons.glyph
 ];
 
 const NSFW_RED = '#E5484D';
+const PAGE_SIZE = 24; // cards per page
 
 function Pill({ label, icon, active, onPress, tone }: { label: string; icon: keyof typeof Ionicons.glyphMap; active: boolean; onPress: () => void; tone?: string }) {
   const { c } = useTheme();
@@ -63,7 +65,9 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
   const [page, setPage] = useState(1);
   const [items, setItems] = useState<ChubNode[]>([]);
   const [loading, setLoading] = useState(false);
+  const [hasNext, setHasNext] = useState(false);
   const [err, setErr] = useState('');
+  const listRef = useRef<FlatList<ChubNode>>(null);
   const [open, setOpen] = useState<ChubNode | null>(null);
   const [reveal, setReveal] = useState(false);
   useEffect(() => setReveal(false), [open]);
@@ -85,16 +89,15 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
   }, [items, open, s.autoTranslate]); // eslint-disable-line
 
   const reqId = useRef(0);
-  const cache = useRef(new Map<string, ChubNode[]>());
   const authorProjects = useRef(new Map<string, ChubNode[]>());
-  const qkey = (k: string) => [k, sort, s.chubNsfw, search, tags, authorUsername].join('|');
   const load = useCallback(async (p: number) => {
+    const target = Math.max(1, p);
     const my = ++reqId.current;
-    const key = qkey(kind);
-    if (p === 1) { setPage(1); setItems(cache.current.get(key) ?? []); } // switch instantly: cached results or an empty list + spinner
+    if (target === 1) { setItems([]); setHasNext(false); } // new query: show a spinner instead of the previous page
     setLoading(true); setErr('');
     try {
       let visible: ChubNode[];
+      let more: boolean;
       if (authorUsername) {
         const authorKey = authorUsername + '|' + kind;
         let projects = authorProjects.current.get(authorKey);
@@ -104,18 +107,23 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
         }
         const query = search.trim().toLowerCase();
         const selectedTags = tags.split(',').map((value) => value.trim().toLowerCase()).filter(Boolean);
-        visible = projects.filter((item) =>
+        const filtered = projects.filter((item) =>
           (!query || (item.name + ' ' + item.tagline).toLowerCase().includes(query)) &&
           selectedTags.every((tag) => item.topics.some((topic) => topic.toLowerCase() === tag)));
-        if (sort === 'star_count') visible.sort((a, b) => b.starCount - a.starCount);
-        if (sort === 'download_count') visible.sort((a, b) => b.downloads - a.downloads);
-        visible = visible.slice((p - 1) * 24, p * 24);
+        if (sort === 'star_count') filtered.sort((a, b) => b.starCount - a.starCount);
+        if (sort === 'download_count') filtered.sort((a, b) => b.downloads - a.downloads);
+        visible = filtered.slice((target - 1) * PAGE_SIZE, target * PAGE_SIZE);
+        more = target * PAGE_SIZE < filtered.length;
       } else {
-        visible = await chubSearch({ search, tags, excludeTags: '', sort, page: p, perPage: 24, nsfw: s.chubNsfw, kind }, appFetch);
+        const res = await chubSearchPage({ search, tags, excludeTags: '', sort, page: target, perPage: PAGE_SIZE, nsfw: s.chubNsfw, kind }, appFetch);
+        visible = res.nodes;
+        more = res.hasNext;
       }
-      if (my !== reqId.current) return; // a newer search started: drop this stale answer
-      setItems((prev) => { const next = p === 1 ? visible : [...prev, ...visible]; if (p === 1) cache.current.set(key, visible); return next; });
-      setPage(p);
+      if (my !== reqId.current) return; // a newer query started: drop this stale answer
+      setItems(visible);
+      setHasNext(more);
+      setPage(target);
+      listRef.current?.scrollToOffset({ offset: 0, animated: true });
     } catch (e: any) { if (my === reqId.current) setErr(e.message ?? String(e)); }
     if (my === reqId.current) setLoading(false);
   }, [search, tags, sort, kind, s.chubNsfw, authorUsername]); // eslint-disable-line
@@ -146,13 +154,12 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <FlatList
+        ref={listRef}
         data={items}
         keyExtractor={(x) => String(x.id ?? x.fullPath)}
         numColumns={2}
         columnWrapperStyle={{ gap: 10 }}
         contentContainerStyle={{ padding: 16, paddingBottom: 140 }}
-        onEndReached={() => !loading && items.length >= page * 24 && load(page + 1)}
-        onEndReachedThreshold={0.5}
         ListHeaderComponent={<>
           {authorUsername && <Card>
             <Row>
@@ -205,7 +212,9 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
           {err ? <Card style={{ borderColor: c.danger }}><T color={c.danger}>{err}</T><T size={13} color={c.sub}>Каталог недоступен. Импортируйте файл вручную:</T><Row style={{ marginTop: 8 }}><Btn small title="PNG/JSON персонажа" onPress={importCharacterFile} /><Btn small kind="ghost" title="Лорбук JSON" onPress={importLorebookFile} /></Row></Card> : null}
         </>}
         ListEmptyComponent={loading ? <ActivityIndicator color={c.text} style={{ marginTop: 40 }} /> : !err ? <Empty icon="compass-outline" title="Ничего не найдено" /> : undefined}
-        ListFooterComponent={loading && items.length ? <ActivityIndicator color={c.text} /> : undefined}
+        ListFooterComponent={items.length ? (
+          <Pagination page={page} hasNext={hasNext} loading={loading} onChange={load} />
+        ) : undefined}
         renderItem={({ item }) => (
           <Card onPress={() => setOpen(item)} style={{ flex: 1, padding: 0, overflow: 'hidden' }}>
             <View>

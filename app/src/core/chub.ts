@@ -39,7 +39,10 @@ export function toNode(n: any): ChubNode {
   };
 }
 
-export async function chubSearch(q: ChubQuery, f: FetchFn): Promise<ChubNode[]> {
+export interface ChubPage { nodes: ChubNode[]; hasNext: boolean }
+
+/** One search page plus whether the API reports more results after it. */
+export async function chubSearchPage(q: ChubQuery, f: FetchFn): Promise<ChubPage> {
   const p = new URLSearchParams({
     search: q.search, first: String(q.perPage), page: String(q.page), sort: q.sort, asc: 'false',
     nsfw: String(q.nsfw), nsfl: String(q.nsfw), include_forks: 'true', namespace: q.kind, venus: 'false', chub: 'true',
@@ -51,7 +54,17 @@ export async function chubSearch(q: ChubQuery, f: FetchFn): Promise<ChubNode[]> 
   if (!res.ok) throw new Error(`Chub недоступен (HTTP ${res.status})`);
   const j = await res.json();
   const nodes = j?.data?.nodes ?? j?.nodes ?? [];
-  return nodes.map(toNode);
+  const count = j?.data?.count ?? j?.count;
+  const pageInfo = j?.data?.pageInfo ?? j?.pageInfo;
+  // Real API returns data.count (total matches); pageInfo/count fallbacks cover older deployments.
+  const hasNext = typeof pageInfo?.hasNextPage === 'boolean' ? pageInfo.hasNextPage
+    : typeof count === 'number' && Number.isFinite(count) ? q.page * q.perPage < count
+    : nodes.length >= q.perPage;
+  return { nodes: nodes.map(toNode), hasNext };
+}
+
+export async function chubSearch(q: ChubQuery, f: FetchFn): Promise<ChubNode[]> {
+  return (await chubSearchPage(q, f)).nodes;
 }
 
 export async function chubDetails(fullPath: string, kind: 'characters' | 'lorebooks', f: FetchFn): Promise<any> {
@@ -167,7 +180,7 @@ export async function chubImportLorebook(node: ChubNode, f: FetchFn): Promise<Lo
   }
   if (!raw) throw new Error('Не удалось импортировать лорбук Chub.\n' + errors.join('\n'));
   return { ...importLorebook(raw, node.name), name: raw.name || node.name,
-    cover: details?.max_res_url ?? details?.avatar_url ?? node.avatar, source: `chub:${node.fullPath}` };
+    cover: node.avatar || details?.max_res_url || details?.avatar_url || raw.cover || raw.extensions?.airp_cover, source: `chub:${node.fullPath}` };
 }
 
 /** Download avatar image as data URI so it is stored locally. */
@@ -213,7 +226,7 @@ export async function chubAuthorProjects(username: string, kind: 'characters' | 
   const all = new Map<string, any>();
   for (let page = 1; ; page++) {
     const query = new URLSearchParams({
-      include_projects: 'true', exclude_mine: 'false', nsfw: 'false', nsfl: 'false',
+      include_projects: 'true', exclude_mine: 'false', nsfw: 'true', nsfl: 'false',
       first: '100', page: String(page),
     });
     const response = await f(`${CHUB_API}/api/users/${encodeURIComponent(username)}?${query}`, { headers: H });
@@ -238,5 +251,5 @@ export async function chubAuthorProjects(username: string, kind: 'characters' | 
     const path = String(raw.fullPath ?? raw.full_path ?? '');
     const namespace = raw.namespace ?? (/^lorebooks\//i.test(path) ? 'lorebooks' : 'characters');
     return namespace === kind;
-  }).map(toNode).filter((node: ChubNode) => !node.nsfw);
+  }).map(toNode);
 }

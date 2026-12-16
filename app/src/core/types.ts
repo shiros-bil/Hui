@@ -140,6 +140,7 @@ export interface ProviderConfig {
 }
 
 export interface Swipe {
+  blitzDeadline?: number;
   attachments?: Attachment[];
   text: string;
   model?: string;
@@ -247,6 +248,7 @@ export interface UsageRecord {
 
 export interface AppSettings {
   fileTools?: boolean;
+  blitzReplies?: boolean;
   theme: 'dark' | 'light';
   fontScale: number;
   bubbleStyle: 'bubbles' | 'flat';

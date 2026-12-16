@@ -1,6 +1,8 @@
+import { blitzDisplay, readBlitz } from '../../src/core/blitz';
+import { BlitzPanel } from '../../src/ui/BlitzPanel';
 import { ChatCommandMenu, ContextCommandNotice } from '../../src/ui/ChatCommands';
 import { contextVersion, parseChatCommand, type ChatCommand, type ContextCommand } from '../../src/core/chatCommands';
-import { activeAttachments, fileToolStreamingText, hasFileToolOutput } from '../../src/core/fileTools';
+import { activeAttachments, fileToolStreamingText, hasEchoedFileOutput, hasFileToolOutput } from '../../src/core/fileTools';
 import { shareFile } from '../../src/ui/files';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, AppState, Dimensions, Image, Keyboard, StyleSheet, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
@@ -10,7 +12,7 @@ import { router, Stack, useLocalSearchParams, useFocusEffect } from 'expo-router
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
-import { recoverMessageFiles, clearChatContext, compactChatContext, branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, appFetch, sendUserMessage, setSwipe, stopGeneration, subscribeGeneration, updateMessage, buildFor } from '../../src/state/engine';
+import { recoverMessageFiles, clearChatContext, compactChatContext, branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, appFetch, sendUserMessage, setSwipe, stopGeneration, startBlitzTimer, subscribeGeneration, updateMessage, buildFor } from '../../src/state/engine';
 import { needsFrame, renderFrameHtml, renderMarkdown } from '../../src/core/markdown';
 
 const rawCache = new Map<string, string>();
@@ -97,7 +99,8 @@ export default function ChatScreen() {
     const payload = chat.messages.filter((m) => !m.hidden).map((m) => {
       const raw = m.swipes[m.swipeIndex]?.text ?? '';
       const streaming = gen && m.id === last.id;
-      const displayRaw = streaming && s.fileTools ? fileToolStreamingText(raw) : raw;
+      const fileDisplay = streaming && s.fileTools ? fileToolStreamingText(raw) : raw;
+      const displayRaw = m.role === 'assistant' ? blitzDisplay(fileDisplay) : fileDisplay;
       const disp = applyRegex(m.role === 'assistant' ? formatThinking(displayRaw, s.showThinking, streaming) : displayRaw, regex, 'display', m.role === 'user');
       const key = `${s.allowHtml ? 1 : 0}|${disp}`;
       let html = htmlCache.get(key);
@@ -116,6 +119,13 @@ export default function ChatScreen() {
     web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)},${scroll});true;`);
   }, [ready, chat, generating, trBusy, regex, s.allowHtml, s.allowScripts, s.showThinking, s.showMsgTime, s.showMsgTokens, s.fileTools]); // eslint-disable-line
 
+  useEffect(() => {
+    if (!chat || generating || !s.fileTools) return;
+    for (const message of chat.messages) {
+      if (message.role === 'assistant' && hasEchoedFileOutput(stripThinking(message.swipes[message.swipeIndex]?.text ?? ''))) recoverMessageFiles(chat.id, message.id);
+    }
+  }, [chat, generating, s.fileTools]);
+
   const music = useMusicState();
   const musicKey = useStore((st) => { const ch = st.chats.find((x) => x.id === id); return ch ? chatMusic(ch, st.characters).tracks.map((t) => t.id).join() : ''; });
   const hasMusic = !!musicKey;
@@ -131,6 +141,9 @@ export default function ChatScreen() {
     return () => { sub.remove(); stopMusic(id); };
   }, [id, musicKey]);
   if (!chat) return <View style={{ flex: 1, backgroundColor: c.bg }}><Stack.Screen options={{ title: 'Чат' }} /><T>Чат не найден</T></View>;
+  const lastScene = chat.messages.at(-1);
+  const sceneText = lastScene?.swipes[lastScene.swipeIndex]?.text ?? '';
+  const blitz = s.blitzReplies && !generating && lastScene?.role === 'assistant' ? readBlitz(stripThinking(sceneText)) : null;
   const prov = chatProvider(chat);
   const built = buildFor(chat);
 
@@ -225,6 +238,11 @@ export default function ChatScreen() {
       return;
     }
     if (!m) return;
+    if (d.type === 'file') {
+      const attachment = activeAttachments(m).find(a => a.id === d.attachmentId && a.kind === 'text');
+      if (attachment) shareFile(attachment.name, attachment.text ?? '', attachment.mime).catch(e => alert('Ошибка сохранения', String(e)));
+      return;
+    }
     if (d.type === 'tr') { translateMsg(m); return; }
     if (d.type === 'menu') setMenu(m);
     if (d.type === 'swipe' && !busy) {
@@ -294,6 +312,7 @@ export default function ChatScreen() {
       />
       </View>
       <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: (kb > 0 ? kb : ins.bottom) + 8, backgroundColor: c.bg }}>
+        {blitz && lastScene && <BlitzPanel key={`${chat.id}:${lastScene.id}:${lastScene.swipeIndex}:${blitz.start}`} event={blitz.event} busy={busy} onStart={() => startBlitzTimer(chat.id, lastScene.id, sceneText)} onTimeout={() => run(generate(chat.id, { type: 'continue', messageId: lastScene.id, blitzTimeout: true, expectedText: sceneText }, tick))} onChoose={(action) => run(generate(chat.id, { type: 'continue', messageId: lastScene.id, blitzAction: action, expectedText: sceneText }, tick))} />}
         {pendingContext?.chatId === chat.id && <ContextCommandNotice key={pendingContext.token} command={pendingContext.command} onCancel={() => setPendingContext(null)} onCommit={commitContextCommand} />}
         <ChatCommandMenu input={text} blocked={busy || !!pendingContext || !!queued} onSelect={executeCommand} />
         {queued && (
@@ -330,6 +349,7 @@ export default function ChatScreen() {
             value={text}
             onChangeText={setText}
             placeholder="Сообщение"
+            accessibilityLabel="Сообщение"
             placeholderTextColor={c.dim}
             multiline
             style={{ flex: 1, color: c.text, paddingTop: 9, paddingBottom: 9, maxHeight: 150, fontSize: 15 * s.fontScale }}
@@ -396,11 +416,17 @@ export default function ChatScreen() {
 /** Keyboard height (Android edge-to-edge does not resize the window, so we pad manually). */
 /** Keyboard overlap for the screen's root view: works whether or not Android resizes the window. */
 const escHtml = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
-/** Attachment strip shown above a user message in the chat view (thumbnails are small data URIs). */
+/** Attachments for either role; file buttons are handled by the trusted chat bridge. */
 function attHtml(list: Attachment[]): string {
-  return list.map((a) => (a.kind === 'image' && a.thumb && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(a.thumb)
-    ? `<img src="${a.thumb}" alt="${escHtml(a.name)}">`
-    : `<div class="af">📄 ${escHtml(a.name)}</div>`)).join('');
+  const documentIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>';
+  const saveIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>';
+  return list.map(a => {
+    if (a.kind === 'image' && a.thumb && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(a.thumb)) return `<img src="${a.thumb}" alt="${escHtml(a.name)}">`;
+    const dot = a.name.lastIndexOf('.');
+    const title = dot > 0 ? a.name.slice(0, dot) : a.name;
+    const format = dot > 0 ? a.name.slice(dot + 1).toUpperCase() : '';
+    return `<button type="button" class="af" data-act="file" data-attachment="${escHtml(a.id)}" aria-label="Сохранить ${escHtml(a.name)}" title="${escHtml(a.name)}"><span class="af-icon">${documentIcon}</span><span class="af-info"><span class="af-name">${escHtml(title)}</span><span class="af-type">Документ${format ? ' · ' + escHtml(format) : ''}</span></span><span class="af-save">${saveIcon}</span></button>`;
+  }).join('');
 }
 
 function useKeyboardHeight(root: React.RefObject<any>) {

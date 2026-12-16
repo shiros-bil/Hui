@@ -1,3 +1,4 @@
+import { BLITZ_PROMPT } from './blitz';
 import { FILE_TOOL_PROMPT, activeAttachments } from './fileTools';
 // Prompt Builder + Context Manager. Pure functions, used by the chat engine and the Context Inspector.
 import type { Character, Chat, Lorebook, Persona, PromptBlock, PromptPreset, RegexScript } from './types';
@@ -116,6 +117,7 @@ export interface BuildInput {
   trimStep?: number; // messages dropped at once when the context overflows (cache mode)
   upToIndex?: number; // build context only from messages before this index (regenerate)
   fileTools?: boolean;
+  blitzReplies?: boolean;
   allowHtml?: boolean; // for the hidden formatting guide
   widget?: boolean; // the opening message has an interactive game widget → add how to keep it updated
 }
@@ -130,14 +132,19 @@ export function stripThinking(t: string): string {
 
 /** For display: hide reasoning, or turn it into a collapsed <details> block. */
 export function formatThinking(t: string, show: boolean, streaming = false): string {
+  if (!show) {
+    let visible = stripThinking(t);
+    if (streaming) {
+      const start = visible.lastIndexOf('<');
+      const fragment = visible.slice(start).toLowerCase();
+      if (start >= 0 && ['<think>', '<thinking>', '<reasoning>'].some(tag => tag.startsWith(fragment))) visible = visible.slice(0, start);
+    }
+    return visible;
+  }
   if (!/<(think|thinking|reasoning)>/i.test(t)) return t;
   const box = (body: string, open: boolean) => `<details class="think"${open ? ' open' : ''}><summary>Мысли модели</summary>\n\n${body.trim()}\n\n</details>\n\n`;
-  // While the model is still thinking (block not closed yet), the thoughts are streamed live in an open box, even
-  // when thinking is hidden in settings; it collapses (or disappears) as soon as the answer itself starts.
+  // Live reasoning is rendered only when its display is explicitly enabled.
   const live = (body: string) => `<details class="think live" open><summary>Думает</summary>\n<div class="thb">\n\n${body.trim() || '…'}\n\n</div>\n</details>\n\n`;
-  const thinkingNow = streaming && /<(think|thinking|reasoning)>(?![\s\S]*<\/(think|thinking|reasoning)>)/i.test(t);
-  // Hidden thinking, unless it's all there is (e.g. the token limit ran out mid-reasoning): then show it.
-  if (!show && !thinkingNow && (streaming || stripThinking(t).trim())) return stripThinking(t);
   return t
     .replace(/<(think|thinking|reasoning)>([\s\S]*?)<\/\1>\s*/gi, (_m, _tag, body) => (show ? box(body, false) : ''))
     .replace(/<(think|thinking|reasoning)>([\s\S]*)$/i, (_m, _tag, body) => (streaming ? live(body) : box(body, false)));
@@ -224,6 +231,7 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
   const push = (block: string, role: ChatMsg['role'], content: string, imageRefs?: ChatMsg['imageRefs']) => {
     if (content && content.trim()) sections.push({ block, role, content, tokens: estimateTokens(content, inp.charsPerToken) + (imageRefs?.length ?? 0) * 800, ...(imageRefs ? { imageRefs } : {}) });
   };
+  if (inp.blitzReplies) push('РП: Блиц-ответ', 'system', BLITZ_PROMPT);
   if (inp.fileTools) push('Инструмент: файлы', 'system', FILE_TOOL_PROMPT);
   for (const b of pre) push(BLOCK_LABELS[b], 'system', blocks[b] ?? '');
 

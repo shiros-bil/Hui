@@ -39,11 +39,24 @@ html,body{margin:0;padding:0;background:${c.bg};color:${c.text};font:${fs}px/1.5
 .c pre{background:#0d0d0d;border:1px solid ${c.border};border-radius:10px;padding:10px;overflow:auto;font-size:.88em}
 .c code{font-family:ui-monospace,Menlo,monospace;font-size:.9em;background:${c.card2};padding:1px 4px;border-radius:5px}
 .c pre code{background:none;padding:0}
+.blitz-result{display:flex;align-items:center;gap:11px;margin:14px 0;padding:12px;border:1px solid ${c.border};border-radius:15px;background:${c.card2}}
+.blitz-result-icon{display:flex;align-items:center;justify-content:center;flex:0 0 30px;height:30px;border:1px solid ${c.border};border-radius:10px;background:${c.card};color:${c.text};font-size:16px}
+.blitz-result-body{min-width:0;flex:1}
+.blitz-result-label{display:block;font-size:10px;letter-spacing:1.3px;color:${c.sub};font-weight:600;margin-bottom:4px}
+.blitz-result-action{font-size:.9em;line-height:1.45;color:${c.text}}
 .c blockquote{margin:.4em 0;padding:.1em .8em;border-left:3px solid ${c.dim};color:${c.sub}}
 ${clrCss(c)}
 .atts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin:0 0 6px}
 .atts img{max-width:180px;max-height:220px;border-radius:14px;object-fit:cover;border:1px solid ${c.border}}
-.atts .af{background:${c.card2};border:1px solid ${c.border};border-radius:12px;padding:7px 11px;font-size:.85em;color:${c.sub}}
+.m.ai .atts{justify-content:flex-start;margin:12px 0 0}
+.atts .af{display:flex;align-items:center;gap:14px;width:100%;min-height:80px;max-width:100%;padding:16px 18px;text-align:left;font:inherit;cursor:pointer;background:${c.card2};border:1px solid ${c.border};border-radius:20px;color:${c.text};appearance:none;-webkit-appearance:none;transition:opacity .15s,background .15s}
+.atts .af:active{opacity:.65}
+.atts .af-icon{display:flex;align-items:center;justify-content:center;flex:0 0 34px;height:38px;border-radius:9px;background:#4D9FFF0D;color:#7BB5E8}
+.atts .af-info{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.atts .af-name{font-size:1em;font-weight:600;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.atts .af-type{font-size:.82em;line-height:1.3;color:${c.sub}}
+.atts .af-save{display:flex;align-items:center;justify-content:center;flex:0 0 28px;height:34px;color:${c.text}}
+.atts .af svg{display:block;width:22px;height:22px}
 .c details.think{margin:0 0 .6em;border:1px solid ${c.border};border-radius:14px;padding:.35em .8em;color:${c.sub};font-size:.9em;background:${c.card2}}
 .c details.think>summary{cursor:pointer;font-weight:600;color:${c.dim};list-style:none}
 .c details.think>summary::before{content:"◆ ";font-size:.8em}
@@ -165,7 +178,7 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
     if(m.att!==undefined) atts[m.id]=m.att;
     var ah=atts[m.id]?'<div class="atts">'+atts[m.id]+'</div>':'';
     if(m.role==='user') d.innerHTML=ah+(m.html.trim()?'<div class="b"><div class="c">'+m.html+'</div></div>':'')+(flags?'<div class="n" style="margin:4px 4px 0">'+flags+'</div>':'')+ft;
-    else d.innerHTML='<div class="n">'+avh+'<span>'+esc(m.name)+'</span>'+flags+'</div><div class="b"><div class="c'+(m.streaming?' cursor':'')+'">'+m.html+'</div></div>'+ft;
+    else d.innerHTML='<div class="n">'+avh+'<span>'+esc(m.name)+'</span>'+flags+'</div><div class="b"><div class="c'+(m.streaming?' cursor':'')+'">'+m.html+'</div></div>'+ah+ft;
     if(m.frame!=null){var c0=d.querySelector('.c');if(c0)fillC(c0,m);}
     enhance(d);
     return d;
@@ -182,8 +195,8 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
     });
     msgs.forEach(function(m,i){
       ids[m.id]=1;
-      var key=m.html+'|'+(m.frame==null?'':'F'+m.frame)+'|'+m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.trb?1:0)+(m.tro?1:0);
-      var shape=m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.att!==undefined?'a':'')+'|'+(m.meta||'')+'|'+(m.trb?1:0)+(m.tro?1:0);
+      var key=m.html+'|'+(m.frame==null?'':'F'+m.frame)+'|'+m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.trb?1:0)+(m.tro?1:0)+'|'+(m.att||'');
+      var shape=m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.att!==undefined?'a':'')+'|'+(m.meta||'')+'|'+(m.trb?1:0)+(m.tro?1:0)+'|'+(m.att||'');
       var ex=document.getElementById('m-'+m.id);
       if(ex&&cache[m.id]===key&&ex===list.children[i]) return;
       // Only the text changed (streaming): update it in place, no node swap → no flicker, avatar not reloaded.
@@ -213,9 +226,11 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
     var t=e.target;
     if(t.classList&&t.classList.contains('spoiler')){t.classList.toggle('open');return;}
     var a=t.closest&&t.closest('a'); if(a){e.preventDefault();post({type:'link',href:a.getAttribute('href')});return;}
-    var act=t.getAttribute&&t.getAttribute('data-act');
+    var control=t.closest&&t.closest('[data-act]');
+    var act=control&&control.getAttribute('data-act');
     var m=t.closest&&t.closest('.m'); if(!m) return;
     var id=m.id.slice(2);
+    if(act==='file'){post({type:'file',id:id,attachmentId:control.getAttribute('data-attachment')});return;}
     if(act==='swl') post({type:'swipe',id:id,dir:-1}); else if(act==='swr') post({type:'swipe',id:id,dir:1}); else if(act==='menu') post({type:'menu',id:id}); else if(act==='tr') post({type:'tr',id:id});
   });
   document.addEventListener('touchstart',function(e){var m=e.target.closest&&!e.target.closest('.thb')&&e.target.closest('.m');tid=m?m.id.slice(2):null;tx=e.touches[0].clientX;ty=e.touches[0].clientY;moved=false;

@@ -135,5 +135,7 @@ export function renderMarkdownRaw(src: string): string {
 
 export function renderMarkdown(src: string, allowHtml = true): string {
   const html = (allowHtml ? marked : markedNoHtml).parse(src, { async: false }) as string;
-  return sanitizeHtml(html);
+  return sanitizeHtml(html)
+    .replace(/<blockquote>\s*<p>✓ Выбрано: ([\s\S]*?)<\/p>\s*<\/blockquote>/g, (_all, action: string) => `<div class="blitz-result"><span class="blitz-result-icon" aria-hidden="true">✓</span><div class="blitz-result-body"><span class="blitz-result-label">ВЫБРАНО</span><div class="blitz-result-action">${action}</div></div></div>`)
+    .replace(/<blockquote>\s*<p>⏱ Не успел среагировать<\/p>\s*<\/blockquote>/g, '<div class="blitz-result blitz-expired"><span class="blitz-result-icon" aria-hidden="true">⌛</span><div class="blitz-result-body"><span class="blitz-result-label">ВРЕМЯ ВЫШЛО</span><div class="blitz-result-action">Не успел среагировать</div></div></div>');
 }

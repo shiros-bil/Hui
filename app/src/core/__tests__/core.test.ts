@@ -4,7 +4,7 @@ import { activateLore, importLorebook, exportLorebookST, newEntry, newLorebook }
 import { blankCharacter, characterFromPng, characterToPng, cardToCharacter, BLANK_PNG_B64, readPngText } from '../cards';
 import { base64ToBytes, b64ToUtf8, utf8ToB64 } from '../bytes';
 import { renderMarkdown, isInteractive, renderMarkdownRaw } from '../markdown';
-import { buildPrompt, defaultPreset, pickSpeaker } from '../prompt';
+import { buildPrompt, defaultPreset, pickSpeaker, formatThinking } from '../prompt';
 import { buildOpenAIBody, buildAnthropicBody, newProvider, sessionHeaders, formatFor, sseEvents, runChat, DEFAULT_PARAMS, ApiError } from '../providers';
 import { windowsFromHeaders, windowsFromUsageJson } from '../opencode';
 import { applyMacros, sessionId } from '../util';
@@ -458,9 +458,10 @@ test('thinking budget: request bodies per API and fallback when refused', async 
   assert.deepEqual(bodies.map((b) => b.reasoning_effort), ['none', 'low', undefined]);
 });
 
-test('formatThinking streams live thoughts until the answer starts', async () => {
+test('formatThinking respects hidden reasoning during streaming', async () => {
   const { formatThinking } = await import('../prompt');
-  assert.match(formatThinking('<think>hmm', false, true), /class="think live" open/);
+  assert.equal(formatThinking('<think>hmm', false, true), '');
+  assert.match(formatThinking('<think>hmm', true, true), /class="think live" open/);
   assert.equal(formatThinking('<think>hmm</think>\n\nHi', false, true), 'Hi');
   assert.match(formatThinking('<think>hmm</think>\n\nHi', true, false), /<details class="think"><summary>/);
 });
@@ -472,4 +473,25 @@ test('fixMarkup repairs Markdown broken by the translator', async () => {
   assert.equal(fixMarkup('* пункт с *курсивом*'), '* пункт с *курсивом*');
   assert.equal(fixMarkup('2 * 3 * 4'), '2 * 3 * 4');
   assert.equal(protect('/red/ вау /red/').text, '[[0]] вау [[1]]');
+});
+
+test('hidden reasoning never leaks before an answer or when generation stops', () => {
+  for (const tag of ['think', 'thinking', 'reasoning']) {
+    assert.equal(formatThinking(`<${tag}>secret`, false, true), '');
+    assert.equal(formatThinking(`<${tag}>secret`, false, false), '');
+    assert.equal(formatThinking(`<${tag}>secret</${tag}>`, false, false), '');
+    assert.equal(formatThinking(`<${tag}>secret</${tag}>Answer`, false, true), 'Answer');
+  }
+  assert.equal(formatThinking('<thi', false, true), '');
+});
+test('blitz result cards render with HTML disabled and retain escaped actions', () => {
+  for (const html of [true, false]) {
+    const chosen = renderMarkdown('Scene\n\n> ✓ Выбрано: Dodge\n\nConsequences', html);
+    assert.match(chosen, /class="blitz-result"/);
+    assert.ok(chosen.includes('ВЫБРАНО'));
+    assert.ok(chosen.includes('Dodge'));
+    assert.ok(chosen.includes('Consequences'));
+    assert.match(renderMarkdown('> ⏱ Не успел среагировать', html), /ВРЕМЯ ВЫШЛО/);
+    assert.ok(!renderMarkdown('> Regular quote', html).includes('blitz-result'));
+  }
 });

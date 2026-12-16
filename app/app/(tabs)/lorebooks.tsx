@@ -3,10 +3,9 @@ import { Switch, View } from 'react-native';
 import { router, Stack } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { Btn, Card, Empty, FadeIn, IconBtn, Row, Screen, T, useTheme } from '../../src/ui/kit';
-import { pickFile } from '../../src/ui/files';
-import { importLorebook, newLorebook } from '../../src/core/lorebook';
-import { CHUB_AVATARS, chubPath } from '../../src/core/chub';
-import { Avatar } from '../../src/ui/kit';
+import { pickFile, shareFile } from '../../src/ui/files';
+import { exportLorebookST, importLorebook, newLorebook } from '../../src/core/lorebook';
+import { LorebookAvatar } from '../../src/ui/LorebookAvatar';
 import { alert } from '../../src/ui/Dialog';
 
 export async function importLorebookFile() {
@@ -31,11 +30,12 @@ export default function Lorebooks() {
       {books.map((b, i) => (
         <FadeIn key={b.id} index={i}><Card onPress={() => router.push(`/lorebook/${b.id}`)}>
           <Row>
-            <Avatar uri={b.cover || (b.source?.startsWith('chub:') ? `${CHUB_AVATARS}/${chubPath(b.source.slice(5))}/avatar.webp` : undefined)} name={b.name || 'Лорбук'} size={64} />
+            <LorebookAvatar book={b} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <T bold numberOfLines={2}>{b.name?.trim() || 'Лорбук без названия'}</T>
               <T color={c.sub} size={13}>{b.entries.length} записей · {b.global ? 'глобальный' : 'локальный'}</T>
             </View>
+            <IconBtn icon="share-outline" size={20} onPress={() => shareFile(`${b.name || 'lorebook'}.json`, JSON.stringify(exportLorebookST(b), null, 2), 'application/json').catch((e) => alert('Ошибка экспорта', String(e.message ?? e)))} />
             <Switch accessibilityLabel="Лорбук включён" value={b.enabled} onValueChange={(v) => upsert('lorebooks', { ...b, enabled: v })} trackColor={{ true: c.accent, false: c.border }} thumbColor={b.enabled ? c.onAccent : c.sub} />
           </Row>
         </Card></FadeIn>

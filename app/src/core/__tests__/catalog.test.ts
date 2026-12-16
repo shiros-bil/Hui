@@ -30,6 +30,21 @@ test('author works use paginated creator filtering', async () => {
   });
 });
 
+test('search page reports more results from API count so the UI can paginate', async () => {
+  const { chubSearchPage } = await import('../chub');
+  const nodes = Array.from({ length: 24 }, (_, i) => ({ id: i + 1, fullPath: `writer/card-${i}`, name: `Card ${i}`, topics: [] }));
+  const last = await chubSearchPage({ search: '', tags: '', excludeTags: '', sort: 'download_count', page: 1, perPage: 24, nsfw: false, kind: 'characters' }, async () => ({
+    ok: true, json: async () => ({ data: { count: 25, nodes } }),
+  }));
+  assert.equal(last.nodes.length, 24);
+  assert.equal(last.hasNext, true);
+  const end = await chubSearchPage({ search: '', tags: '', excludeTags: '', sort: 'download_count', page: 2, perPage: 24, nsfw: false, kind: 'characters' }, async () => ({
+    ok: true, json: async () => ({ data: { count: 25, nodes: [{ id: 25, fullPath: 'writer/card-24', name: 'Card 24', topics: [] }] } }),
+  }));
+  assert.equal(end.nodes.length, 1);
+  assert.equal(end.hasNext, false);
+});
+
 test('plain URLs and labeled links are clickable while other schemes remain text', () => {
   const links = splitLinks('Открой [нажать](https://example.org/path) или https://example.org/next.');
   assert.deepEqual(links.filter((p) => p.url).map((p) => [p.text, p.url]), [
@@ -46,14 +61,14 @@ test('author projects load from the profile even when catalog search finds nothi
   const projects = await chubAuthorProjects('writer', 'characters', async (url) => {
     assert.ok(url.includes('/api/users/writer?'));
     assert.equal(new URL(url).searchParams.get('include_projects'), 'true');
-    assert.equal(new URL(url).searchParams.get('nsfw'), 'false');
+    assert.equal(new URL(url).searchParams.get('nsfw'), 'true');
     return { ok: true, json: async () => ({ projects: { nodes: [
       { id: 1, fullPath: 'writer/card', name: 'Card', topics: [] },
       { id: 2, fullPath: 'lorebooks/writer/book', name: 'Book', topics: [] },
-      { id: 3, fullPath: 'writer/hidden', nsfw: true, topics: [] },
+      { id: 3, fullPath: 'writer/hidden', name: 'Hidden', nsfw: true, topics: [] },
     ] } }) };
   });
-  assert.deepEqual(projects.map((p) => p.name), ['Card']);
+  assert.deepEqual(projects.map((p) => p.name), ['Card', 'Hidden']);
 });
 
 test('missing author projects is an API error rather than an empty list', async () => {
