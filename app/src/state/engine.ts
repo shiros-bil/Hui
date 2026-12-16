@@ -1,3 +1,4 @@
+import { addChatTokenUsage, type TokenUsage } from '../core/tokenUsage';
 // Chat Engine: generation, swipes, continue, stop, branches, summarization. Provider-agnostic.
 import { detectMechanics } from '../core/mechanics';
 import { stripDashes } from '../core/dashes';
@@ -10,12 +11,32 @@ import { buildPrompt, pickSpeaker, applyRegex, stripThinking, type BuildOutput }
 import { DEFAULT_PARAMS, humanError, runChat, type FetchFn } from '../core/providers';
 import { applyMacros, sessionId, uid } from '../core/util';
 import { getState } from './store';
+import { generationService } from './generationService';
 
 export const appFetch: FetchFn = (url, init) => expoFetch(url, init) as any;
 
 const controllers = new Map<string, AbortController>();
 export const isGenerating = (chatId: string) => controllers.has(chatId);
-export function stopGeneration(chatId: string) { controllers.get(chatId)?.abort(); controllers.delete(chatId); }
+export function stopGeneration(chatId: string) { controllers.get(chatId)?.abort(); }
+
+const generationListeners = new Set<() => void>();
+export function subscribeGeneration(listener: () => void) {
+  generationListeners.add(listener);
+  return () => { generationListeners.delete(listener); };
+}
+
+function notifyGeneration() {
+  generationListeners.forEach((listener) => listener());
+}
+
+function recordChatUsage(chatId: string, providerId: string, usage: TokenUsage) {
+  const chat = liveChat(chatId);
+  if (!chat) return;
+  saveChat({ ...chat, tokenUsage: {
+    ...chat.tokenUsage,
+    [providerId]: addChatTokenUsage(chat.tokenUsage?.[providerId], usage),
+  } });
+}
 
 export function getKey(providerId: string) { return secrets.get(`key:${providerId}`).then((k) => k ?? ''); }
 
@@ -116,6 +137,21 @@ type Mode = { type: 'new'; speakerId?: string } | { type: 'swipe'; messageId: st
 
 /** Core generation. Streams into the target message's current swipe; persists on every chunk batch. */
 export async function generate(chatId: string, mode: Mode = { type: 'new' }, onUpdate?: () => void): Promise<string | null> {
+  if (isGenerating(chatId)) return 'Генерация уже идёт';
+  const ctl = new AbortController();
+  controllers.set(chatId, ctl);
+  notifyGeneration();
+  try {
+    if (controllers.size === 1) generationService?.start();
+    return await generateReply(chatId, mode, ctl, onUpdate);
+  } finally {
+    controllers.delete(chatId);
+    notifyGeneration();
+    if (controllers.size === 0) generationService?.stop();
+  }
+}
+
+async function generateReply(chatId: string, mode: Mode, ctl: AbortController, onUpdate?: () => void): Promise<string | null> {
   const s = getState();
   let chat = liveChat(chatId);
   if (!chat) return 'Чат не найден';
@@ -124,6 +160,7 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
   const model = chat.model || prov.model;
   if (!model) return 'Не выбрана модель для провайдера ' + prov.name;
   const key = await getKey(prov.id);
+  if (ctl.signal.aborted) return null;
 
   let target: Message;
   let idx: number;
@@ -156,8 +193,6 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
   saveChat(chat);
   onUpdate?.();
   const params = effectiveParams(chat, prov, built.speaker);
-  const ctl = new AbortController();
-  controllers.set(chatId, ctl);
   const started = Date.now();
   let lastSave = 0;
   const write = (text: string, final = false) => {
@@ -176,15 +211,18 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
   };
   let finalTokens = 0;
   let firstMs = 0; // time until the first visible word of the answer
+  let partial = '';
   try {
     const messages = await resolveImages(built.messages);
     const res = await runChat(prov, key, {
       messages, params, model, stream: prov.stream, kind: 'chat', sessionId: chat.sessionId, signal: ctl.signal,
       onToken: (_d, full) => {
         if (!firstMs && stripThinking(full).trim()) firstMs = Date.now() - started;
-        write(prefix + full);
+        partial = prefix + full;
+        write(partial);
       },
     }, appFetch);
+    recordChatUsage(chatId, prov.id, res);
     let text = prefix + res.text;
     // Regex scripts work on the visible answer only, so they can't cut into a <think> block.
     const tm = text.match(/^(\s*<(think|thinking|reasoning)>[\s\S]*?<\/\2>\s*)([\s\S]*)$/i);
@@ -196,12 +234,14 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
     write(text, true);
     const visibleEmpty = !stripThinking(text).trim();
     getState().setHeaders(prov.id, res.headers);
-    getState().addUsage({ at: Date.now(), providerId: prov.id, model, promptTokens: res.promptTokens ?? built.totalTokens, completionTokens: res.completionTokens ?? Math.ceil(res.text.length / s.settings.charsPerToken), cachedTokens: res.cachedTokens, ok: true, ms: Date.now() - started, firstMs: firstMs || undefined });
+    getState().addUsage({ at: Date.now(), chatId, providerId: prov.id, model, promptTokens: res.promptTokens ?? built.totalTokens, completionTokens: res.completionTokens ?? Math.ceil(res.text.length / s.settings.charsPerToken), totalTokens: res.totalTokens, reasoningTokens: res.reasoningTokens, usageReported: res.promptTokens !== undefined && res.completionTokens !== undefined, cachedTokens: res.cachedTokens, ok: true, ms: Date.now() - started, firstMs: firstMs || undefined });
     maybeSummarize(chatId).catch(() => {});
     if (visibleEmpty) return `Модель потратила весь лимит ответа (Max tokens = ${params.maxTokens}) на размышления и не успела ответить${res.finishReason ? ` (finish_reason: ${res.finishReason})` : ''}. Увеличьте «Макс. токенов ответа» в параметрах провайдера или чата (например, до 4000), либо выберите модель без reasoning. Размышления показаны в сообщении.`;
     return null;
   } catch (e: any) {
-    const aborted = e?.name === 'AbortError' || ctl.signal.aborted;
+    const aborted = ctl.signal.aborted;
+    if (partial) write(partial, true);
+    const error = e?.name === 'AbortError' && !aborted ? 'Соединение с моделью прервалось' : humanError(e);
     const c = liveChat(chatId);
     if (c) {
       // Remove empty assistant message / empty swipe on failure or stop.
@@ -211,15 +251,14 @@ export async function generate(chatId: string, mode: Mode = { type: 'new' }, onU
         else if (mode.type === 'swipe') saveChat({ ...c, messages: c.messages.map((x) => (x.id === target.id ? { ...m, swipes: m.swipes.slice(0, -1), swipeIndex: Math.max(0, m.swipes.length - 2) } : x)) });
       }
     }
-    if (!aborted) getState().addUsage({ at: Date.now(), providerId: prov.id, model, promptTokens: built.totalTokens, completionTokens: 0, ok: false, error: humanError(e), ms: Date.now() - started });
+    if (!aborted) getState().addUsage({ at: Date.now(), providerId: prov.id, model, promptTokens: built.totalTokens, completionTokens: 0, ok: false, error, ms: Date.now() - started });
     onUpdate?.();
-    return aborted ? null : humanError(e);
-  } finally {
-    controllers.delete(chatId);
+    return aborted ? null : error;
   }
 }
 
 export async function sendUserMessage(chatId: string, text: string, onUpdate?: () => void, attachments: Attachment[] = []) {
+  if (isGenerating(chatId)) return 'Генерация уже идёт';
   const s = getState();
   const chat = liveChat(chatId);
   if (!chat) return 'Чат не найден';
@@ -282,7 +321,7 @@ export function branchFrom(chatId: string, messageId: string): Chat | null {
   const c = liveChat(chatId);
   if (!c) return null;
   const i = c.messages.findIndex((m) => m.id === messageId);
-  const nc: Chat = { ...c, id: uid(), title: `${c.title} — ветка`, messages: c.messages.slice(0, i + 1).map((m) => ({ ...m, swipes: [...m.swipes] })), branchOf: { chatId, messageId }, sessionId: sessionId(), createdAt: Date.now(), updatedAt: Date.now() };
+  const nc: Chat = { ...c, id: uid(), title: `${c.title} — ветка`, messages: c.messages.slice(0, i + 1).map((m) => ({ ...m, swipes: [...m.swipes] })), tokenUsage: undefined, branchOf: { chatId, messageId }, sessionId: sessionId(), createdAt: Date.now(), updatedAt: Date.now() };
   getState().upsert('chats', nc);
   return nc;
 }
@@ -312,6 +351,7 @@ export async function summarize(chatId: string): Promise<string | null> {
         { role: 'user', content: (c.summary ? `Previous summary:\n${c.summary}\n\n` : '') + `Transcript:\n${transcript.slice(-24000)}` },
       ],
     }, appFetch);
+    recordChatUsage(chatId, prov.id, r);
     const text = stripThinking(r.text).trim();
     if (!text) return 'Модель вернула пустое краткое содержание';
     const cur = liveChat(chatId)!;

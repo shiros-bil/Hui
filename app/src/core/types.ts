@@ -70,6 +70,7 @@ export interface LoreEntry {
 }
 
 export interface Lorebook {
+  cover?: string;
   id: ID;
   name: string;
   description: string;
@@ -176,9 +177,21 @@ export interface Message {
 export interface MusicTrack { id: ID; name: string; uri: string } // file:// in the app folder, or http(s) URL
 export interface ChatMusic { tracks: MusicTrack[]; volume: number; shuffle: boolean; autoplay: boolean }
 
+export interface ChatTokenTotals {
+  requests: number;
+  reportedRequests: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  reasoningTokens: number;
+  reasoningReported: boolean;
+  cachedTokens: number;
+}
+
 export interface Chat {
   id: ID;
   title: string;
+  tokenUsage?: Record<string, ChatTokenTotals>;
   characterIds: ID[]; // >1 = group chat
   personaId?: ID;
   providerId?: ID;
@@ -215,6 +228,10 @@ export interface RegexScript {
 }
 
 export interface UsageRecord {
+  chatId?: ID;
+  totalTokens?: number;
+  reasoningTokens?: number;
+  usageReported?: boolean;
   at: number;
   providerId: ID;
   model: string;

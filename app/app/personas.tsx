@@ -13,7 +13,7 @@ export default function Personas() {
     const p = { id: uid(), name: 'Новая персона', description: '', appearance: '', personality: '', biography: '', age: '', speakingStyle: '', extra: '' };
     animateLayout();
     st.upsert('personas', p);
-    router.push(`/persona/${p.id}`);
+    router.push({ pathname: '/persona/[id]', params: { id: p.id, creating: '1' } });
   };
   return (
     <Screen>

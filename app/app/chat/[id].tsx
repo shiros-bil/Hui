@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Animated, AppState, Dimensions, Image, Keyboard, StyleSheet, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
@@ -6,7 +6,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../../src/state/store';
-import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, appFetch, sendUserMessage, setSwipe, stopGeneration, updateMessage, buildFor } from '../../src/state/engine';
+import { branchFrom, chatParticipants, chatProvider, generate, isGenerating, rollbackTo, sendHiddenPrompt, appFetch, sendUserMessage, setSwipe, stopGeneration, subscribeGeneration, updateMessage, buildFor } from '../../src/state/engine';
 import { needsFrame, renderFrameHtml, renderMarkdown } from '../../src/core/markdown';
 
 const rawCache = new Map<string, string>();
@@ -57,7 +57,9 @@ export default function ChatScreen() {
   const aiOk = useRef(false); // card->AI requests confirmed for this chat visit
   const [queued, setQueued] = useState<{ text: string; atts: Attachment[] } | null>(null);
   const lastLen = useRef(-1);
-  const [busy, setBusy] = useState(false);
+  const [runningAction, setRunningAction] = useState(false);
+  const generating = useSyncExternalStore(subscribeGeneration, () => !!id && isGenerating(id));
+  const busy = runningAction || generating;
   const [menu, setMenu] = useState<Message | null>(null);
   const [attMenu, setAttMenu] = useState(false);
   const [edit, setEdit] = useState<{ m: Message; text: string } | null>(null);
@@ -83,7 +85,7 @@ export default function ChatScreen() {
   // Render transcript.
   useEffect(() => {
     if (!ready || !chat) return;
-    const gen = isGenerating(chat.id);
+    const gen = generating;
     const last = chat.messages[chat.messages.length - 1];
     const payload = chat.messages.filter((m) => !m.hidden).map((m) => {
       const raw = m.swipes[m.swipeIndex]?.text ?? '';
@@ -104,7 +106,7 @@ export default function ChatScreen() {
     const scroll = lastLen.current < 0 || (chat.messages.length > lastLen.current && fresh);
     lastLen.current = chat.messages.length;
     web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)},${scroll});true;`);
-  }, [ready, chat, trBusy, regex, s.allowHtml, s.allowScripts, s.showThinking, s.showMsgTime, s.showMsgTokens]); // eslint-disable-line
+  }, [ready, chat, generating, trBusy, regex, s.allowHtml, s.allowScripts, s.showThinking, s.showMsgTime, s.showMsgTokens]); // eslint-disable-line
 
   const music = useMusicState();
   const musicKey = useStore((st) => { const ch = st.chats.find((x) => x.id === id); return ch ? chatMusic(ch, st.characters).tracks.map((t) => t.id).join() : ''; });
@@ -125,10 +127,10 @@ export default function ChatScreen() {
   const built = buildFor(chat);
 
   const run = async (p: Promise<string | null>) => {
-    setBusy(true);
+    setRunningAction(true);
     let err: string | null;
     try { err = await p; } catch (e: any) { err = String(e?.message ?? e); }
-    setBusy(false);
+    setRunningAction(false);
     tick();
     if (err) alert('Ошибка генерации', err);
   };

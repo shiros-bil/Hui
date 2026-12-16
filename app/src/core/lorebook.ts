@@ -123,7 +123,7 @@ const LOGIC_FROM_ST: LoreLogic[] = ['AND_ANY', 'NOT_ALL', 'NOT_ANY', 'AND_ALL'];
 /** Accepts SillyTavern world file ({entries:{uid:{...}}}), Card V2/V3 character_book ({entries:[...]}) or our own format. */
 export function importLorebook(raw: any, fallbackName = 'Импортированный лорбук'): Lorebook {
   if (raw?.format === 'airp-lorebook' && raw.lorebook) return { ...raw.lorebook, id: uid() };
-  const book = newLorebook({ name: raw?.name || fallbackName, description: raw?.description || '' });
+  const book = newLorebook({ name: raw?.name || fallbackName, description: raw?.description || '', cover: raw?.cover ?? raw?.extensions?.airp_cover });
   if (typeof raw?.scan_depth === 'number') book.scanDepth = raw.scan_depth;
   if (typeof raw?.token_budget === 'number') book.tokenBudget = raw.token_budget;
   if (typeof raw?.recursive_scanning === 'boolean') book.recursive = raw.recursive_scanning;
@@ -167,14 +167,14 @@ export function exportLorebookST(b: Lorebook) {
       matchWholeWords: e.matchWholeWords, scanDepth: e.scanDepth ?? null,
     };
   });
-  return { name: b.name, description: b.description, entries };
+  return { name: b.name, description: b.description, extensions: { airp_cover: b.cover }, entries };
 }
 
 /** Export as Card V2 character_book. */
 export function toCharacterBook(b: Lorebook) {
   return {
     name: b.name, description: b.description, scan_depth: b.scanDepth, token_budget: b.tokenBudget,
-    recursive_scanning: b.recursive, extensions: {},
+    recursive_scanning: b.recursive, extensions: { airp_cover: b.cover },
     entries: b.entries.map((e, i) => ({
       keys: e.keys, content: e.content, extensions: { position: POS_FROM_ST.indexOf(e.position), depth: e.depth, probability: e.probability, selectiveLogic: LOGIC_FROM_ST.indexOf(e.selectiveLogic), match_whole_words: e.matchWholeWords },
       enabled: e.enabled, insertion_order: e.priority, case_sensitive: e.caseSensitive, name: e.title, priority: e.priority,

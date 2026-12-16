@@ -1,9 +1,10 @@
 // Plain text with inline media: picture / GIF / video links (bare or as ![](url) / <img src>) render as media.
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { Linking, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { MEDIA_URL, isAudioUrl, isVideoUrl } from '../core/markdown';
+import { LINK_COLOR, splitLinks } from '../core/links';
 import { T, useTheme } from './kit';
 
 type Seg = { text: string } | { url: string };
@@ -34,13 +35,19 @@ export function MediaVideo({ url }: { url: string }) {
   return <VideoView player={player} nativeControls contentFit="contain" style={{ width: '100%', aspectRatio: 16 / 9, borderRadius: 14, backgroundColor: c.card2, marginVertical: 6 }} />;
 }
 
+function LinkedText({ text }: { text: string }) {
+  return <>{splitLinks(text).map((part, index) => part.url
+    ? <Text key={index} accessibilityRole="link" style={{ color: LINK_COLOR, textDecorationLine: 'underline' }} onPress={() => { Linking.openURL(part.url!).catch(() => {}); }}>{part.text}</Text>
+    : part.text)}</>;
+}
+
 export function RichText({ children, color, size, style, selectable, numberOfLines }: { children: string; color?: string; size?: number; style?: any; selectable?: boolean; numberOfLines?: number }) {
   const segs = splitMedia(children);
-  if (segs.length === 1 && 'text' in segs[0]) return <T color={color} size={size} style={style} selectable={selectable} numberOfLines={numberOfLines}>{children}</T>;
+  if (segs.length === 1 && 'text' in segs[0]) return <T color={color} size={size} style={style} selectable={selectable} numberOfLines={numberOfLines}><LinkedText text={children} /></T>;
   return (
     <View style={style}>
       {segs.map((s, i) => 'text' in s
-        ? <T key={i} color={color} size={size} selectable={selectable}>{s.text}</T>
+        ? <T key={i} color={color} size={size} selectable={selectable}><LinkedText text={s.text} /></T>
         : isAudioUrl(s.url) ? <T key={i} color={color} size={size} selectable={selectable}>🎵 {s.url}</T>
         : isVideoUrl(s.url) ? <MediaVideo key={i} url={s.url} /> : <MediaImage key={i} url={s.url} />)}
     </View>

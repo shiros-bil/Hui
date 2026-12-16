@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, FlatList, Modal, Pressable, ScrollView, Switch, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { appFetch } from '../../src/state/engine';
 import { autoTranslateCharacter } from '../../src/state/autoTranslate';
 import { deviceLang, translateCached } from '../../src/core/translate';
-import { chubImportCharacter, chubImportLorebook, chubSearch, fetchAsDataUri, type ChubNode, type ChubSort } from '../../src/core/chub';
-import { animateLayout, Btn, Card, Chip, Empty, Row, STAR, T, useTheme } from '../../src/ui/kit';
+import { chubImportCharacter, chubImportLorebook, chubProfile, chubSearch, chubAuthorProjects, type ChubProfile, fetchAsDataUri, type ChubNode, type ChubSort } from '../../src/core/chub';
+import { animateLayout, Avatar, Btn, Card, Chip, Empty, Row, STAR, T, useTheme } from '../../src/ui/kit';
 import { SmartImage } from '../../src/ui/SmartImage';
 import { HtmlBlock } from '../../src/ui/HtmlBlock';
 import { importCharacterFile } from './characters';
@@ -32,8 +32,30 @@ function Pill({ label, icon, active, onPress, tone }: { label: string; icon: key
   );
 }
 
-export default function Chub() {
+export default function Chub({ authorUsername }: { authorUsername?: string } = {}) {
   const { c, s } = useTheme();
+  const [profile, setProfile] = useState<ChubProfile | null>(null);
+  const [profileError, setProfileError] = useState('');
+  const [profileLoading, setProfileLoading] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setProfile(null); setProfileError('');
+    if (!authorUsername) return;
+    setProfileLoading(true);
+    chubProfile(authorUsername, appFetch)
+      .then((value) => { if (alive) setProfile(value); })
+      .catch((error) => { if (alive) setProfileError(String(error?.message ?? error)); })
+      .finally(() => { if (alive) setProfileLoading(false); });
+    return () => { alive = false; };
+  }, [authorUsername]);
+  const visitAuthor = (item: ChubNode) => {
+    if (!item.author || item.anonymous) return;
+    setOpen(null);
+    router.push({ pathname: '/catalog-author/[username]', params: { username: item.author } });
+  };
+  const authorLink = (item: ChubNode) => <Pressable disabled={!item.author || item.anonymous} accessibilityRole="link" onPress={(event) => { event.stopPropagation(); visitAuthor(item); }} style={{ paddingVertical: 5 }}>
+    <T size={13} color={item.author && !item.anonymous ? '#4D9FFF' : c.dim}>{item.author && !item.anonymous ? '@' + item.author : 'Аноним'}</T>
+  </Pressable>;
   const [kind, setKind] = useState<'characters' | 'lorebooks'>('characters');
   const [search, setSearch] = useState('');
   const [tags, setTags] = useState('');
@@ -64,21 +86,40 @@ export default function Chub() {
 
   const reqId = useRef(0);
   const cache = useRef(new Map<string, ChubNode[]>());
-  const qkey = (k: string) => [k, sort, s.chubNsfw, search, tags].join('|');
+  const authorProjects = useRef(new Map<string, ChubNode[]>());
+  const qkey = (k: string) => [k, sort, s.chubNsfw, search, tags, authorUsername].join('|');
   const load = useCallback(async (p: number) => {
     const my = ++reqId.current;
     const key = qkey(kind);
     if (p === 1) { setPage(1); setItems(cache.current.get(key) ?? []); } // switch instantly: cached results or an empty list + spinner
     setLoading(true); setErr('');
     try {
-      const res = await chubSearch({ search, tags, excludeTags: '', sort, page: p, perPage: 24, nsfw: s.chubNsfw, kind }, appFetch);
+      let visible: ChubNode[];
+      if (authorUsername) {
+        const authorKey = authorUsername + '|' + kind;
+        let projects = authorProjects.current.get(authorKey);
+        if (!projects) {
+          projects = await chubAuthorProjects(authorUsername, kind, appFetch);
+          authorProjects.current.set(authorKey, projects);
+        }
+        const query = search.trim().toLowerCase();
+        const selectedTags = tags.split(',').map((value) => value.trim().toLowerCase()).filter(Boolean);
+        visible = projects.filter((item) =>
+          (!query || (item.name + ' ' + item.tagline).toLowerCase().includes(query)) &&
+          selectedTags.every((tag) => item.topics.some((topic) => topic.toLowerCase() === tag)));
+        if (sort === 'star_count') visible.sort((a, b) => b.starCount - a.starCount);
+        if (sort === 'download_count') visible.sort((a, b) => b.downloads - a.downloads);
+        visible = visible.slice((p - 1) * 24, p * 24);
+      } else {
+        visible = await chubSearch({ search, tags, excludeTags: '', sort, page: p, perPage: 24, nsfw: s.chubNsfw, kind }, appFetch);
+      }
       if (my !== reqId.current) return; // a newer search started: drop this stale answer
-      setItems((prev) => { const next = p === 1 ? res : [...prev, ...res]; if (p === 1) cache.current.set(key, res); return next; });
+      setItems((prev) => { const next = p === 1 ? visible : [...prev, ...visible]; if (p === 1) cache.current.set(key, visible); return next; });
       setPage(p);
     } catch (e: any) { if (my === reqId.current) setErr(e.message ?? String(e)); }
     if (my === reqId.current) setLoading(false);
-  }, [search, tags, sort, kind, s.chubNsfw]); // eslint-disable-line
-  useEffect(() => { load(1); }, [sort, kind, s.chubNsfw]); // eslint-disable-line
+  }, [search, tags, sort, kind, s.chubNsfw, authorUsername]); // eslint-disable-line
+  useEffect(() => { load(1); }, [sort, kind, s.chubNsfw, authorUsername]); // eslint-disable-line
 
   const doImport = async (n: ChubNode) => {
     setImporting(true);
@@ -93,6 +134,7 @@ export default function Chub() {
         router.push(`/character/${ch.id}`);
       } else {
         const b = await chubImportLorebook(n, appFetch);
+        if (b.cover && !b.cover.startsWith('data:')) b.cover = (await fetchAsDataUri(b.cover, appFetch)) ?? b.cover;
         st.upsert('lorebooks', b);
         setOpen(null);
         router.push(`/lorebook/${b.id}`);
@@ -112,6 +154,24 @@ export default function Chub() {
         onEndReached={() => !loading && items.length >= page * 24 && load(page + 1)}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={<>
+          {authorUsername && <Card>
+            <Row>
+              <Avatar uri={profile?.avatar} name={profile?.name || authorUsername} size={80} />
+              <View style={{ flex: 1 }}>
+                <T bold size={21}>{profile?.name || authorUsername}</T>
+                <T color={c.sub}>@{profile?.username || authorUsername}</T>
+              </View>
+            </Row>
+            {profileLoading && <ActivityIndicator color={c.text} />}
+            {profile?.description ? <HtmlBlock style={{ marginTop: 10 }}>{profile.description}</HtmlBlock> : null}
+            <Row style={{ marginVertical: 10, flexWrap: 'wrap' }}>
+              {profile?.followers !== undefined && <T size={13} color={c.sub}>Подписчиков: {profile.followers}</T>}
+              {profile?.following !== undefined && <T size={13} color={c.sub}>Подписок: {profile.following}</T>}
+            </Row>
+            {!!profileError && <T size={12} color={c.dim}>{profileError}</T>}
+            <Btn kind="ghost" icon="open-outline" title="Профиль на Chub" onPress={() => { Linking.openURL('https://chub.ai/users/' + encodeURIComponent(profile?.username || authorUsername)).catch(() => alert('Не удалось открыть браузер')); }} />
+          </Card>}
+
           <View style={{ flexDirection: 'row', backgroundColor: c.card, borderRadius: 16, padding: 4, borderWidth: 1, borderColor: c.border, marginBottom: 12 }}>
             {([['characters', 'Персонажи', 'people'], ['lorebooks', 'Лорбуки', 'book']] as const).map(([v, l, ic]) => (
               <Pressable key={v} onPress={() => { animateLayout(); setKind(v); }} style={{ flex: 1, flexDirection: 'row', gap: 6, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: kind === v ? c.accent : 'transparent' }}>
@@ -122,7 +182,7 @@ export default function Chub() {
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.border, paddingLeft: 14, height: 48, marginBottom: 10 }}>
             <Ionicons name="search" size={18} color={c.dim} />
-            <TextInput placeholder="Поиск в Chub" placeholderTextColor={c.dim} value={search} onChangeText={setSearch} onSubmitEditing={() => load(1)} returnKeyType="search" style={{ flex: 1, color: c.text, fontSize: 15, paddingHorizontal: 10 }} />
+            <TextInput placeholder="Поиск в каталоге" placeholderTextColor={c.dim} value={search} onChangeText={setSearch} onSubmitEditing={() => load(1)} returnKeyType="search" style={{ flex: 1, color: c.text, fontSize: 15, paddingHorizontal: 10 }} />
             <Pressable onPress={() => { animateLayout(); setShowTags((v) => !v); }} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name={showTags || tags ? 'pricetags' : 'pricetags-outline'} size={18} color={tags ? c.text : c.sub} />
             </Pressable>
@@ -135,10 +195,10 @@ export default function Chub() {
             </View>
           ) : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, marginBottom: 12 }} contentContainerStyle={{ paddingHorizontal: 16 }}>
-            <Pressable onPress={() => useStore.getState().setSettings({ chubNsfw: !s.chubNsfw })} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 36, paddingLeft: 14, paddingRight: 6, borderRadius: 18, marginRight: 8, backgroundColor: s.chubNsfw ? '#E5484D22' : c.card, borderWidth: 1, borderColor: s.chubNsfw ? NSFW_RED : c.border }}>
+            {!authorUsername && <Pressable onPress={() => useStore.getState().setSettings({ chubNsfw: !s.chubNsfw })} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 36, paddingLeft: 14, paddingRight: 6, borderRadius: 18, marginRight: 8, backgroundColor: s.chubNsfw ? '#E5484D22' : c.card, borderWidth: 1, borderColor: s.chubNsfw ? NSFW_RED : c.border }}>
               <T size={13} bold color={s.chubNsfw ? NSFW_RED : c.sub}>NSFW</T>
               <Switch value={s.chubNsfw} onValueChange={(v) => useStore.getState().setSettings({ chubNsfw: v })} trackColor={{ false: c.border, true: NSFW_RED }} thumbColor={s.chubNsfw ? '#fff' : c.sub} ios_backgroundColor={c.border} style={{ transform: [{ scale: 0.85 }] }} />
-            </Pressable>
+            </Pressable>}
             <View style={{ width: 1, backgroundColor: c.border, marginRight: 8, marginVertical: 6 }} />
             {SORTS.map((o) => <Pill key={o.value} label={o.label} icon={o.icon} active={sort === o.value} onPress={() => setSort(o.value)} />)}
           </ScrollView>
@@ -154,6 +214,7 @@ export default function Chub() {
             </View>
             <View style={{ padding: 10 }}>
               <T bold numberOfLines={1}>{t(item.name)}</T>
+              {authorLink(item)}
               <T color={c.sub} size={12} numberOfLines={2}>{t(item.tagline)}</T>
               <T color={c.dim} size={11}><T size={11} color={STAR}>★</T> {item.starCount} · ⬇ {item.downloads}</T>
             </View>
@@ -168,8 +229,9 @@ export default function Chub() {
               {blurred(open) && !reveal && <View style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center' }}><T bold color="#fff">18+ · нажмите, чтобы показать</T></View>}
             </Pressable>
             <T size={22} bold style={{ marginTop: 12 }}>{t(open.name)}</T>
+            {authorLink(open)}
             <Row style={{ flexWrap: 'wrap', gap: 0, marginTop: 8 }}>{open.topics.map((t) => <Chip key={t} label={t} />)}</Row>
-            <T style={{ marginTop: 8 }}>{t(open.tagline)}</T>
+            <HtmlBlock style={{ marginTop: 8 }}>{t(open.tagline)}</HtmlBlock>
             <HtmlBlock color={c.sub} size={13} style={{ marginTop: 8 }}>{t(open.description)}</HtmlBlock>
             <Row style={{ marginTop: 16 }}>
               <Btn title={kind === 'characters' ? 'Импортировать персонажа' : 'Импортировать лорбук'} icon="download-outline" loading={importing} onPress={() => doImport(open)} style={{ flex: 1 }} />

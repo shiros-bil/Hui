@@ -25,7 +25,7 @@ export function HtmlBlock({ children, color, size = 15, maxHeight, style }: { ch
     return blockDoc(c, size / 15, NONCE, color ?? c.text, { html: frame ? '' : renderMarkdown(children, allowHtml), frame });
   }, [children, allowHtml, allowScripts, c, color, size]);
 
-  if (!allowHtml || !hasHtml(children)) return <RichText color={color} size={size} selectable style={style}>{children}</RichText>;
+  if (!allowHtml || (!hasHtml(children) && !/\[[^\]]+\]\(https?:/i.test(children))) return <RichText color={color} size={size} selectable style={style}>{children}</RichText>;
   return (
     <View style={[{ height: maxHeight ? Math.min(h || 40, maxHeight) : h || 40, overflow: 'hidden' }, style]}>
       <WV

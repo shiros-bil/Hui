@@ -4,7 +4,7 @@ import { useTheme } from '../../src/ui/kit';
 import { TabBar } from '../../src/ui/TabBar';
 
 const TABS: [string, string][] = [
-  ['index', 'Главная'], ['characters', 'Персонажи'], ['chats', 'Чаты'], ['lorebooks', 'Лорбуки'], ['chub', 'Chub'], ['settings', 'Настройки'],
+  ['index', 'Главная'], ['characters', 'Персонажи'], ['chats', 'Чаты'], ['lorebooks', 'Лорбуки'], ['chub', 'Каталог'], ['settings', 'Настройки'],
 ];
 
 export default function TabsLayout() {

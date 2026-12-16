@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useStore } from '../../../src/state/store';
 import { exportLorebookST, newEntry } from '../../../src/core/lorebook';
 import type { LoreEntry, Lorebook, LoreLogic, LorePosition } from '../../../src/core/types';
-import { Btn, Card, Field, H, IconBtn, NumField, Row, Screen, Segmented, T, Toggle, animateLayout, useTheme } from '../../../src/ui/kit';
-import { confirm, shareFile } from '../../../src/ui/files';
+import { Avatar, Btn, Card, Field, H, IconBtn, NumField, Row, Screen, Segmented, T, Toggle, animateLayout, useTheme } from '../../../src/ui/kit';
+import { confirm, pickImageDataUri, shareFile } from '../../../src/ui/files';
 
 const POS: { value: LorePosition; label: string }[] = [
   { value: 'before_char', label: 'До персонажа' }, { value: 'after_char', label: 'После персонажа' },
@@ -36,7 +36,12 @@ export default function LorebookEdit() {
   return (
     <Screen>
       <Stack.Screen options={{ title: book.name, headerRight: () => <IconBtn icon="share-outline" onPress={() => shareFile(`${book.name}.json`, JSON.stringify(exportLorebookST(book), null, 2), 'application/json')} /> }} />
-      <Field label="Название" value={book.name} onChangeText={(v) => set({ name: v })} />
+      <Pressable accessibilityLabel="Выбрать обложку лорбука" onPress={async () => { const uri = await pickImageDataUri(); if (uri) set({ cover: uri }); }} style={{ alignSelf: 'flex-start', marginBottom: 12 }}>
+        <Avatar uri={book.cover} name={book.name} size={96} />
+        <T size={12} color={c.sub}>Обложка</T>
+      </Pressable>
+      <Field label="URL обложки" value={book.cover?.startsWith('data:') ? '' : book.cover ?? ''} onChangeText={(v) => set({ cover: v || undefined })} autoCapitalize="none" />
+      <Field label="Название"  value={book.name} onChangeText={(v) => set({ name: v })} />
       <Field label="Описание" multiline value={book.description} onChangeText={(v) => set({ description: v })} />
       <Toggle label="Включён" value={book.enabled} onChange={(v) => set({ enabled: v })} />
       {!isChar && <Toggle label="Глобальный (World Info во всех чатах)" value={book.global} onChange={(v) => set({ global: v })} />}

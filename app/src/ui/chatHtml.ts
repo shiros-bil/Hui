@@ -30,7 +30,7 @@ html,body{margin:0;padding:0;background:${c.bg};color:${c.text};font:${fs}px/1.5
 .c em{color:${c.sub};font-style:italic}
 .c strong{font-weight:650}
 .c q,.c .q{color:${c.text}}
-.c a{color:${c.text};text-decoration:underline}
+.c a[href]{color:#4D9FFF!important;text-decoration:underline!important}
 .c img{max-width:100%;border-radius:10px}
 .c .media{display:block;max-width:100%;max-height:420px;border-radius:14px;margin:6px 0;background:#0002}
 .c .media-audio{display:block;width:100%;margin:6px 0}
@@ -103,7 +103,21 @@ function frameRuntime(nonce: string, frameCss: string, onResize: string) {
   }
   function frameDoc(id,raw){return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+FCSS+'</style><script>('+shim.toString()+')('+JSON.stringify(id)+')<\\/script></head><body><div id="r" class="c">'+raw+'</div></body></html>';}
   function fillC(cc,m){
-    if(m.frame==null){cc.innerHTML=m.html;return;}
+    if(m.frame==null){
+      var live=cc.querySelector('.think.live');
+      if(m.streaming && live && cc.children.length===1){
+        var next=document.createElement('template');
+        next.innerHTML=m.html;
+        var nextBody=next.content.querySelector('.think.live .thb');
+        var body=live.querySelector('.thb');
+        if(body && nextBody && next.content.children.length===1){
+          body.innerHTML=nextBody.innerHTML;
+          return;
+        }
+      }
+      cc.innerHTML=m.html;
+      return;
+    }
     cc.innerHTML='';var f=document.createElement('iframe');f.className='ifr';f.setAttribute('sandbox','allow-scripts');f.setAttribute('scrolling','no');f.setAttribute('loading','eager');f.setAttribute('allow','autoplay; fullscreen');f.setAttribute('allowfullscreen','');f.setAttribute('data-fid',m.id);
     f.srcdoc=frameDoc(m.id,m.frame);cc.appendChild(f);
   }
@@ -158,7 +172,14 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
   }
   window.setAvatars=function(a){avatars=a;};
   window.render=function(msgs,scroll){
-    var ids={};
+    var ids={}, thoughts=new Map();
+    list.querySelectorAll('.think.live .thb').forEach(function(box){
+      thoughts.set(box.closest('.m').id,{
+        top:box.scrollTop,
+        atEnd:box.scrollHeight-box.clientHeight-box.scrollTop<8,
+        open:box.parentElement.open
+      });
+    });
     msgs.forEach(function(m,i){
       ids[m.id]=1;
       var key=m.html+'|'+(m.frame==null?'':'F'+m.frame)+'|'+m.si+'|'+m.swipes+'|'+m.pinned+'|'+m.excluded+'|'+m.streaming+'|'+m.canSwipe+'|'+(m.trb?1:0)+(m.tro?1:0);
@@ -173,8 +194,13 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
     });
     Array.prototype.slice.call(list.children).forEach(function(c){if(!ids[c.id.slice(2)]) list.removeChild(c);});
     // Only jump when asked (opening the chat, sending a message) — never follow the stream on its own.
-    // Live thoughts follow their own end (the box scrolls, the chat doesn't).
-    Array.prototype.forEach.call(document.querySelectorAll('.think.live .thb'),function(t){t.scrollTop=t.scrollHeight;});
+    list.querySelectorAll('.think .thb').forEach(function(box){
+      var previous=thoughts.get(box.closest('.m').id);
+      if(previous) box.parentElement.open=previous.open;
+      if(box.parentElement.open && (previous || box.parentElement.classList.contains('live'))) {
+        box.scrollTop=previous && !previous.atEnd ? previous.top : box.scrollHeight;
+      }
+    });
     if(scroll) window.scrollTo(0,document.body.scrollHeight);
     updDown();
   };
@@ -192,7 +218,7 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
     var id=m.id.slice(2);
     if(act==='swl') post({type:'swipe',id:id,dir:-1}); else if(act==='swr') post({type:'swipe',id:id,dir:1}); else if(act==='menu') post({type:'menu',id:id}); else if(act==='tr') post({type:'tr',id:id});
   });
-  document.addEventListener('touchstart',function(e){var m=e.target.closest&&e.target.closest('.m');tid=m?m.id.slice(2):null;tx=e.touches[0].clientX;ty=e.touches[0].clientY;moved=false;
+  document.addEventListener('touchstart',function(e){var m=e.target.closest&&!e.target.closest('.thb')&&e.target.closest('.m');tid=m?m.id.slice(2):null;tx=e.touches[0].clientX;ty=e.touches[0].clientY;moved=false;
 },{passive:true});
   document.addEventListener('touchmove',function(e){var dx=e.touches[0].clientX-tx,dy=e.touches[0].clientY-ty;if(Math.abs(dx)>10||Math.abs(dy)>10){moved=true;clearTimeout(lp);}},{passive:true});
   document.addEventListener('touchend',function(e){clearTimeout(lp);if(!tid)return;var dx=e.changedTouches[0].clientX-tx,dy=e.changedTouches[0].clientY-ty;

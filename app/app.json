@@ -2,7 +2,7 @@
   "expo": {
     "name": "AI RP Studio",
     "slug": "ai-rp-studio",
-    "version": "1.26.2",
+    "version": "1.26.9",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.airpstudio.app"
+      "package": "com.airpstudio.app",
+      "versionCode": 9
     },
     "web": {
       "favicon": "./assets/favicon.png"

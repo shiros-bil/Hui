@@ -7,7 +7,7 @@ import { Avatar, Btn, Field, Row, Screen, T, useTheme } from '../../src/ui/kit';
 import { confirm, pickImageDataUri } from '../../src/ui/files';
 
 export default function PersonaEdit() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, creating } = useLocalSearchParams<{ id: string; creating?: string }>();
   const st = useStore();
   const { c } = useTheme();
   const p = st.personas.find((x) => x.id === id);
@@ -26,9 +26,9 @@ export default function PersonaEdit() {
       {F('description', 'Описание ({{persona}})')}
       {F('appearance', 'Внешность')}
       {F('personality', 'Характер')}
-      {F('biography', 'Биография')}
+      {creating !== '1' && F('biography', 'Биография')}
       {F('speakingStyle', 'Манера общения')}
-      {F('extra', 'Дополнительная информация')}
+      {creating !== '1' && F('extra', 'Дополнительная информация')}
       <Btn title="Сделать персоной по умолчанию" onPress={() => st.setSettings({ activePersonaId: p.id, userName: p.name })} />
       {st.personas.length > 1 && <Btn kind="danger" title="Удалить" style={{ marginTop: 12 }} onPress={() => confirm('Удалить персону?', p.name, () => { st.del('personas', p.id); router.back(); })} />}
     </Screen>
