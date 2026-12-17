@@ -54,16 +54,19 @@ test('combined catalog supports random sort on both sources', async () => {
     if (url.includes('/api/liberator/identify')) return identify;
     if (url.includes('/api/characters/recent-public')) {
       datacatUrls.push(url);
-      const params = new URL(url).searchParams;
-      if (params.get('countOnly') === '1') return { ok: true, json: async () => ({ success: true, totalCount: 10, characters: [] }) };
-      return { ok: true, json: async () => ({ success: true, hasMore: false, characters: [{ characterId: 'jr1', name: 'Janitor Rand', isNsfw: false }] }) };
+      return { ok: true, json: async () => ({ success: true, hasMore: true, characters: [{ characterId: 'jr1', name: 'Janitor Rand', isNsfw: false }] }) };
     }
     throw new Error(`unexpected URL ${url}`);
   });
   assert.equal(chubSort, 'random');
   assert.ok(chubNonce.length > 0);
-  assert.ok(datacatUrls.some((url) => new URL(url).searchParams.get('countOnly') === '1'));
-  assert.ok(datacatUrls.some((url) => new URL(url).searchParams.get('limit') === '50'));
+  assert.equal(datacatUrls.length, 6);
+  for (const url of datacatUrls) {
+    const params = new URL(url).searchParams;
+    assert.equal(params.get('offset'), '0');
+    assert.equal(params.get('limit'), '50');
+    assert.equal(params.get('countOnly'), null);
+  }
   assert.deepEqual(page.items.map((item) => item.name), ['Rand', 'Janitor Rand']);
 });
 

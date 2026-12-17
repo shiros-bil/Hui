@@ -11,7 +11,7 @@ export const JANITOR_URL = 'https://janitorai.com/characters/';
 export const JANITOR_PROFILE_URL = 'https://janitorai.com/profiles/';
 
 /** DataCat archive sort values supported by /characters/recent-public (plus client-side random). */
-export type JanitorSort = 'chat_count' | 'fresh' | 'first_published' | 'random';
+export type JanitorSort = 'chat_count' | 'fresh' | 'first_published' | 'score' | 'messages_per_chat' | 'random';
 
 export interface JanitorQuery { search: string; tags: string; sort: JanitorSort; page: number; perPage: number; nsfw: boolean }
 
@@ -226,45 +226,67 @@ async function fetchJanitorBatch(q: JanitorQuery, tagIds: number[], offset: numb
   return { nodes, rawCount: json.characters.length, hasMore: !!json.hasMore };
 }
 
-async function fetchJanitorTotal(q: JanitorQuery, tagIds: number[], f: FetchFn): Promise<number> {
-  try {
-    const params = recentPublicParams(q, tagIds, 0, 0, true);
-    const res = await dataCatFetch(`${DATACAT_API}/api/characters/recent-public?${params}`, {}, f);
-    if (!res.ok) return 0;
-    const json = await res.json().catch(() => null);
-    const total = Number(json?.totalCount);
-    return Number.isFinite(total) && total > 0 ? total : 0;
-  } catch {
-    return 0;
+const RANDOM_SORTS = ['chat_count', 'fresh', 'first_published', 'score', 'messages_per_chat'] as const;
+type RandomServerSort = typeof RANDOM_SORTS[number];
+const RANDOM_TAG_IDS = TAGS.map(([id]) => id).filter((id) => id !== 46); // skip Smut so safe cards are easier to find
+const RANDOM_VARIANTS = 6;
+
+function shuffled<T>(items: T[]): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
   }
+  return out;
 }
 
-/** A random page of Janitor cards: start at a random archive offset and keep scanning SFW cards. */
-async function janitorRandomSfwPage(q: JanitorQuery, tagIds: number[], perPage: number, f: FetchFn): Promise<JanitorPage> {
-  const total = await fetchJanitorTotal(q, tagIds, f);
-  let cursor = total > 0 ? Math.min(total - 1, Math.max(0, Math.floor(Math.random() * total))) : 0;
-  let zeroPass = cursor === 0;
+function buildRandomVariants(q: JanitorQuery, tagIds: number[]): { sort: RandomServerSort; tagIds: number[] }[] {
+  const hasFilter = !!q.search.trim() || tagIds.length > 0;
+  if (hasFilter) {
+    // Keep the user's search/tags and sample several orderings at offset 0 (DataCat rate-limits deep pages).
+    return shuffled([...RANDOM_SORTS]).slice(0, RANDOM_SORTS.length).map((sort) => ({ sort, tagIds }));
+  }
+  const variants: { sort: RandomServerSort; tagIds: number[] }[] = [];
+  const seen = new Set<string>();
+  for (let guard = 0; variants.length < RANDOM_VARIANTS && guard < RANDOM_VARIANTS * 10; guard++) {
+    const sort = RANDOM_SORTS[Math.floor(Math.random() * RANDOM_SORTS.length)];
+    const tagId = RANDOM_TAG_IDS[Math.floor(Math.random() * RANDOM_TAG_IDS.length)];
+    const key = `${tagId}|${sort}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    variants.push({ sort, tagIds: [tagId] });
+  }
+  return variants;
+}
+
+/**
+ * Random Janitor page. DataCat blocks deep pagination after a few pages (HTTP 429), so instead of
+ * scanning random offsets we fire several parallel first-page requests with varied sorts/tags, drop
+ * NSFW locally and shuffle the result. This is fast and never consumes the pagination rate limit.
+ */
+async function janitorRandomPage(q: JanitorQuery, tagIds: number[], perPage: number, f: FetchFn): Promise<JanitorPage> {
+  const variants = buildRandomVariants(q, tagIds);
+  const results = await Promise.allSettled(variants.map((variant) =>
+    fetchJanitorBatch({ ...q, sort: variant.sort }, variant.tagIds, 0, RAW_BATCH_SIZE, f)));
   const seen = new Set<string>();
   const nodes: JanitorNode[] = [];
-  let batches = 0;
-  while (nodes.length < perPage && batches < MAX_SFW_BATCHES_PER_PAGE) {
-    const batch = await fetchJanitorBatch(q, tagIds, cursor, RAW_BATCH_SIZE, f);
-    batches++;
-    for (const node of batch.nodes) {
-      if (node.nsfw || seen.has(node.id)) continue;
+  let okCount = 0;
+  let firstError: unknown;
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      if (!firstError) firstError = result.reason;
+      continue;
+    }
+    okCount++;
+    for (const node of result.value.nodes) {
+      if (!q.nsfw && node.nsfw) continue;
+      if (seen.has(node.id)) continue;
       seen.add(node.id);
       nodes.push(node);
-      if (nodes.length >= perPage) break;
-    }
-    if (!batch.hasMore || batch.rawCount === 0) {
-      if (zeroPass) break;
-      zeroPass = true;
-      cursor = 0;
-    } else {
-      cursor += batch.rawCount;
     }
   }
-  return { nodes, hasNext: true };
+  if (okCount === 0) throw firstError ?? new Error('Каталог Janitor AI недоступен');
+  return { nodes: shuffled(nodes).slice(0, perPage), hasNext: true };
 }
 
 /**
@@ -323,14 +345,7 @@ export async function janitorSearchPage(q: JanitorQuery, f: FetchFn): Promise<Ja
   const targetPage = Math.max(1, q.page);
   const perPage = Math.max(1, q.perPage);
 
-  if (q.sort === 'random') {
-    if (!q.nsfw) return janitorRandomSfwPage(q, tagIds, perPage, f);
-    const total = await fetchJanitorTotal(q, tagIds, f);
-    const maxOffset = Math.max(0, total - perPage);
-    const offset = total > 0 ? Math.floor(Math.random() * (maxOffset + 1)) : 0;
-    const batch = await fetchJanitorBatch(q, tagIds, offset, Math.min(perPage, RAW_BATCH_SIZE), f);
-    return { nodes: batch.nodes.slice(0, perPage), hasNext: true };
-  }
+  if (q.sort === 'random') return janitorRandomPage(q, tagIds, perPage, f);
   if (!q.nsfw) return janitorSfwPage(q, tagIds, targetPage, f);
 
   const batch = await fetchJanitorBatch(q, tagIds, (targetPage - 1) * perPage, Math.min(perPage, RAW_BATCH_SIZE), f);
