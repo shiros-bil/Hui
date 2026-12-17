@@ -7,7 +7,8 @@ import { appFetch } from '../../src/state/engine';
 import { autoTranslateCharacter } from '../../src/state/autoTranslate';
 import { deviceLang, translateCached } from '../../src/core/translate';
 import { chubAuthorProjects, chubProfile, fetchAsDataUri, type ChubProfile } from '../../src/core/chub';
-import { catalogImportCharacter, catalogImportLorebook, chubToCatalogItem, searchCatalogPage, type CatalogItem, type CatalogKind, type CatalogSingleSource, type CatalogSort, type CatalogSource } from '../../src/core/catalog';
+import { JANITOR_PROFILE_URL, janitorAuthorProjects, janitorProfile, type JanitorProfile } from '../../src/core/janitor';
+import { catalogImportCharacter, catalogImportLorebook, chubToCatalogItem, janitorToCatalogItem, searchCatalogPage, type CatalogItem, type CatalogKind, type CatalogSingleSource, type CatalogSort, type CatalogSource } from '../../src/core/catalog';
 import { animateLayout, Avatar, Btn, Card, Chip, Empty, Row, STAR, T, useTheme } from '../../src/ui/kit';
 import { SmartImage } from '../../src/ui/SmartImage';
 import { Pagination } from '../../src/ui/Pagination';
@@ -60,36 +61,67 @@ function SourceTag({ source }: { source: CatalogSingleSource }) {
   );
 }
 
-export default function Chub({ authorUsername }: { authorUsername?: string } = {}) {
+function pageAuthorProjects(projects: CatalogItem[], search: string, tags: string, sort: CatalogSort, target: number): { visible: CatalogItem[]; more: boolean } {
+  const query = search.trim().toLowerCase();
+  const selectedTags = tags.split(',').map((value) => value.trim().toLowerCase()).filter(Boolean);
+  const filtered = projects.filter((item) =>
+    (!query || (item.name + ' ' + item.tagline).toLowerCase().includes(query)) &&
+    selectedTags.every((tag) => item.topics.some((topic) => topic.toLowerCase() === tag)));
+  if (sort === 'stars') filtered.sort((a, b) => b.stars - a.stars);
+  if (sort === 'popular') filtered.sort((a, b) => b.downloads - a.downloads);
+  if (sort === 'random') {
+    for (let i = filtered.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [filtered[i], filtered[j]] = [filtered[j], filtered[i]];
+    }
+  }
+  return { visible: filtered.slice((target - 1) * PAGE_SIZE, target * PAGE_SIZE), more: target * PAGE_SIZE < filtered.length };
+}
+
+export default function Chub({ authorUsername, janitorAuthorId }: { authorUsername?: string; janitorAuthorId?: string } = {}) {
   const { c, s } = useTheme();
   const [profile, setProfile] = useState<ChubProfile | null>(null);
+  const [jProfile, setJProfile] = useState<JanitorProfile | null>(null);
   const [profileError, setProfileError] = useState('');
   const [profileLoading, setProfileLoading] = useState(false);
   useEffect(() => {
     let alive = true;
-    setProfile(null); setProfileError('');
-    if (!authorUsername) return;
-    setProfileLoading(true);
-    chubProfile(authorUsername, appFetch)
-      .then((value) => { if (alive) setProfile(value); })
-      .catch((error) => { if (alive) setProfileError(String(error?.message ?? error)); })
-      .finally(() => { if (alive) setProfileLoading(false); });
+    setProfile(null); setJProfile(null); setProfileError('');
+    if (authorUsername) {
+      setProfileLoading(true);
+      chubProfile(authorUsername, appFetch)
+        .then((value) => { if (alive) setProfile(value); })
+        .catch((error) => { if (alive) setProfileError(String(error?.message ?? error)); })
+        .finally(() => { if (alive) setProfileLoading(false); });
+    } else if (janitorAuthorId) {
+      setProfileLoading(true);
+      janitorProfile(janitorAuthorId, appFetch)
+        .then((value) => { if (alive) setJProfile(value); })
+        .catch((error) => { if (alive) setProfileError(String(error?.message ?? error)); })
+        .finally(() => { if (alive) setProfileLoading(false); });
+    } else {
+      setProfileLoading(false);
+    }
     return () => { alive = false; };
-  }, [authorUsername]);
+  }, [authorUsername, janitorAuthorId]);
 
-  // The main catalog is always the combined Chub + Janitor AI feed; author profiles browse Chub.
-  const source: CatalogSource = authorUsername ? 'chub' : 'all';
+  // The main catalog is always the combined Chub + Janitor AI feed; author profiles browse one site.
+  const source: CatalogSource = janitorAuthorId ? 'janitor' : authorUsername ? 'chub' : 'all';
   const [kindState, setKind] = useState<CatalogKind>('characters');
-  const kind: CatalogKind = kindState;
+  const kind: CatalogKind = janitorAuthorId ? 'characters' : kindState;
 
   const openExternal = (url?: string) => { if (url) Linking.openURL(url).catch(() => alert('Не удалось открыть браузер')); };
   const visitAuthor = (item: CatalogItem) => {
-    if (item.source !== 'chub' || !item.author || item.anonymous) return;
+    if (!item.author || item.anonymous) return;
     setOpen(null);
-    router.push({ pathname: '/catalog-author/[username]', params: { username: item.author } });
+    if (item.source === 'chub') {
+      router.push({ pathname: '/catalog-author/[username]', params: { username: item.author } });
+    } else if (item.source === 'janitor' && item.authorId) {
+      router.push({ pathname: '/catalog-author/[username]', params: { username: item.author, source: 'janitor', id: item.authorId } });
+    }
   };
   const authorLink = (item: CatalogItem) => {
-    const internal = item.source === 'chub' && !!item.author && !item.anonymous;
+    const internal = !!item.author && !item.anonymous && (item.source === 'chub' || (item.source === 'janitor' && !!item.authorId));
     const external = item.source === 'janitor' && !item.anonymous ? item.authorUrl : undefined;
     const enabled = internal || !!external;
     return (
@@ -139,29 +171,22 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
     try {
       let visible: CatalogItem[];
       let more: boolean;
-      if (authorUsername) {
-        const authorKey = authorUsername + '|' + kind;
+      if (authorUsername || janitorAuthorId) {
+        const authorKey = (authorUsername ? 'chub:' : 'janitor:') + (authorUsername || janitorAuthorId) + '|' + kind;
         let projects = authorProjects.current.get(authorKey);
         if (!projects) {
-          const nodes = await chubAuthorProjects(authorUsername, kind, appFetch);
-          projects = nodes.map((node) => chubToCatalogItem(node, kind));
+          if (authorUsername) {
+            const nodes = await chubAuthorProjects(authorUsername, kind, appFetch);
+            projects = nodes.map((node) => chubToCatalogItem(node, kind));
+          } else {
+            const nodes = await janitorAuthorProjects(janitorAuthorId!, appFetch);
+            projects = nodes.map((node) => janitorToCatalogItem(node));
+          }
           authorProjects.current.set(authorKey, projects);
         }
-        const query = search.trim().toLowerCase();
-        const selectedTags = tags.split(',').map((value) => value.trim().toLowerCase()).filter(Boolean);
-        const filtered = projects.filter((item) =>
-          (!query || (item.name + ' ' + item.tagline).toLowerCase().includes(query)) &&
-          selectedTags.every((tag) => item.topics.some((topic) => topic.toLowerCase() === tag)));
-        if (sort === 'stars') filtered.sort((a, b) => b.stars - a.stars);
-        if (sort === 'popular') filtered.sort((a, b) => b.downloads - a.downloads);
-        if (sort === 'random') {
-          for (let i = filtered.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [filtered[i], filtered[j]] = [filtered[j], filtered[i]];
-          }
-        }
-        visible = filtered.slice((target - 1) * PAGE_SIZE, target * PAGE_SIZE);
-        more = target * PAGE_SIZE < filtered.length;
+        const result = pageAuthorProjects(projects, search, tags, sort, target);
+        visible = result.visible;
+        more = result.more;
       } else {
         // Random order deliberately mixes both SFW and NSFW cards from all sites.
         const res = await searchCatalogPage({ source, kind, search, tags, sort, page: target, perPage: PAGE_SIZE, nsfw: sort === 'random' ? true : s.chubNsfw }, appFetch);
@@ -176,8 +201,8 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
       listRef.current?.scrollToOffset({ offset: 0, animated: true });
     } catch (e: any) { if (my === reqId.current) setErr(e.message ?? String(e)); }
     if (my === reqId.current) setLoading(false);
-  }, [search, tags, sort, kind, s.chubNsfw, authorUsername, source]); // eslint-disable-line
-  useEffect(() => { load(1); }, [sort, kind, s.chubNsfw, authorUsername, source]); // eslint-disable-line
+  }, [search, tags, sort, kind, s.chubNsfw, authorUsername, janitorAuthorId, source]); // eslint-disable-line
+  useEffect(() => { load(1); }, [sort, kind, s.chubNsfw, authorUsername, janitorAuthorId, source]); // eslint-disable-line
 
   const doImport = async (item: CatalogItem) => {
     if (item.importDisabled) { alert('Импорт недоступен', 'Автор запретил скачивание карточки. Её можно открыть на сайте.'); return; }
@@ -235,6 +260,24 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
             <Btn kind="ghost" icon="open-outline" title="Профиль на Chub" onPress={() => { Linking.openURL('https://chub.ai/users/' + encodeURIComponent(profile?.username || authorUsername)).catch(() => alert('Не удалось открыть браузер')); }} />
           </Card>}
 
+          {janitorAuthorId && <Card>
+            <Row>
+              <Avatar uri={jProfile?.avatar} name={jProfile?.name || jProfile?.username || 'Автор'} size={80} />
+              <View style={{ flex: 1 }}>
+                <T bold size={21}>{jProfile?.name || jProfile?.username || 'Автор'}</T>
+                <T color={c.sub}>@{jProfile?.username || '…'}</T>
+              </View>
+            </Row>
+            {profileLoading && <ActivityIndicator color={c.text} />}
+            {jProfile?.description ? <HtmlBlock style={{ marginTop: 10 }}>{jProfile.description}</HtmlBlock> : null}
+            <Row style={{ marginVertical: 10, flexWrap: 'wrap' }}>
+              {jProfile?.followers !== undefined && <T size={13} color={c.sub}>Подписчиков: {jProfile.followers}</T>}
+              {jProfile?.characters !== undefined && <T size={13} color={c.sub}>Персонажей: {jProfile.characters}</T>}
+            </Row>
+            {!!profileError && <T size={12} color={c.dim}>{profileError}</T>}
+            <Btn kind="ghost" icon="open-outline" title="Профиль на Janitor AI" onPress={() => openExternal(`${JANITOR_PROFILE_URL}${encodeURIComponent(jProfile?.id || janitorAuthorId)}`)} />
+          </Card>}
+
           {Object.entries(sourceErrors).map(([src, message]) => (
             <View key={src} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.card, borderRadius: 12, borderWidth: 1, borderColor: c.border, paddingHorizontal: 12, paddingVertical: 9, marginBottom: 10 }}>
               <Ionicons name="warning-outline" size={15} color={c.danger} />
@@ -242,14 +285,16 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
             </View>
           ))}
 
-          <View style={{ flexDirection: 'row', backgroundColor: c.card, borderRadius: 16, padding: 4, borderWidth: 1, borderColor: c.border, marginBottom: 12 }}>
-            {([['characters', 'Персонажи', 'people'], ['lorebooks', 'Лорбуки', 'book']] as const).map(([v, l, ic]) => (
-              <Pressable key={v} onPress={() => { animateLayout(); setKind(v); }} style={{ flex: 1, flexDirection: 'row', gap: 6, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: kind === v ? c.accent : 'transparent' }}>
-                <Ionicons name={ic} size={16} color={kind === v ? c.onAccent : c.sub} />
-                <T bold size={14} color={kind === v ? c.onAccent : c.sub}>{l}</T>
-              </Pressable>
-            ))}
-          </View>
+          {!janitorAuthorId && (
+            <View style={{ flexDirection: 'row', backgroundColor: c.card, borderRadius: 16, padding: 4, borderWidth: 1, borderColor: c.border, marginBottom: 12 }}>
+              {([['characters', 'Персонажи', 'people'], ['lorebooks', 'Лорбуки', 'book']] as const).map(([v, l, ic]) => (
+                <Pressable key={v} onPress={() => { animateLayout(); setKind(v); }} style={{ flex: 1, flexDirection: 'row', gap: 6, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: kind === v ? c.accent : 'transparent' }}>
+                  <Ionicons name={ic} size={16} color={kind === v ? c.onAccent : c.sub} />
+                  <T bold size={14} color={kind === v ? c.onAccent : c.sub}>{l}</T>
+                </Pressable>
+              ))}
+            </View>
+          )}
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.border, paddingLeft: 14, height: 48, marginBottom: 10 }}>
             <Ionicons name="search" size={18} color={c.dim} />
             <TextInput placeholder="Поиск в каталоге" placeholderTextColor={c.dim} value={search} onChangeText={setSearch} onSubmitEditing={() => load(1)} returnKeyType="search" style={{ flex: 1, color: c.text, fontSize: 15, paddingHorizontal: 10 }} />
@@ -265,7 +310,7 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
             </View>
           ) : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, marginBottom: 12 }} contentContainerStyle={{ paddingHorizontal: 16 }}>
-            {!authorUsername && <Pressable onPress={() => useStore.getState().setSettings({ chubNsfw: !s.chubNsfw })} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 36, paddingLeft: 14, paddingRight: 6, borderRadius: 18, marginRight: 8, backgroundColor: s.chubNsfw ? '#E5484D22' : c.card, borderWidth: 1, borderColor: s.chubNsfw ? NSFW_RED : c.border }}>
+            {!authorUsername && !janitorAuthorId && <Pressable onPress={() => useStore.getState().setSettings({ chubNsfw: !s.chubNsfw })} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 36, paddingLeft: 14, paddingRight: 6, borderRadius: 18, marginRight: 8, backgroundColor: s.chubNsfw ? '#E5484D22' : c.card, borderWidth: 1, borderColor: s.chubNsfw ? NSFW_RED : c.border }}>
               <T size={13} bold color={s.chubNsfw ? NSFW_RED : c.sub}>NSFW</T>
               <Switch value={s.chubNsfw} onValueChange={(v) => { useStore.getState().setSettings({ chubNsfw: v }); }} trackColor={{ false: c.border, true: NSFW_RED }} thumbColor={s.chubNsfw ? '#fff' : c.sub} ios_backgroundColor={c.border} style={{ transform: [{ scale: 0.85 }] }} />
             </Pressable>}

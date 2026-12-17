@@ -1,6 +1,6 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearJanitorCache, janitorImportCharacter, janitorSearchPage, resolveJanitorTagIds, stripHtml, toJanitorNode } from '../janitor';
+import { clearJanitorCache, janitorAuthorProjects, janitorImportCharacter, janitorProfile, janitorSearchPage, resolveJanitorTagIds, stripHtml, toJanitorNode } from '../janitor';
 
 const identify = { ok: true, status: 200, json: async () => ({ success: true, sessionToken: 'tok' }) };
 
@@ -134,6 +134,50 @@ test('Janitor random page uses only parallel offset-0 queries and keeps SFW filt
   assert.ok(page.nodes.every((node) => !node.nsfw));
   assert.equal(new Set(page.nodes.map((node) => node.id)).size, 24);
   assert.equal(page.hasNext, true);
+});
+
+test('Janitor author profile and works load from DataCat creator endpoints', async () => {
+  const urls: string[] = [];
+  const fetchMock = async (url: string) => {
+    if (url.includes('/api/liberator/identify')) return identify;
+    urls.push(url);
+    if (/\/api\/creators\/creator-1$/.test(url)) {
+      return {
+        ok: true, status: 200, json: async () => ({ success: true, creator: {
+          creatorId: 'creator-1', userName: 'Writer', avatarDisplayUrl: 'https://media.example/avatar.webp',
+          aboutMeHtml: '<p>Hello bio</p>', followersCount: '42', charCount: 2, totalChats: '900',
+        } }),
+      };
+    }
+    if (url.includes('/api/creators/creator-1/characters')) {
+      const offset = Number(new URL(url).searchParams.get('offset'));
+      const list = offset === 0 ? [
+        { characterId: 'a1', name: 'A1', creatorName: 'Writer', creatorId: 'creator-1', avatar: 'https://media.example/a1.webp', isNsfw: false, chatCount: '123', tags: [{ slug: 'fluff' }] },
+        { characterId: 'a2', name: 'A2', creatorName: 'Writer', creatorId: 'creator-1', avatar: 'https://media.example/a2.webp', isNsfw: true, stats: { chat: 456 } },
+      ] : [];
+      return { ok: true, status: 200, json: async () => ({ success: true, total: 2, list }) };
+    }
+    throw new Error(`unexpected URL ${url}`);
+  };
+  const profile = await janitorProfile('creator-1', fetchMock);
+  assert.equal(profile.id, 'creator-1');
+  assert.equal(profile.username, 'Writer');
+  assert.equal(profile.avatar, 'https://media.example/avatar.webp');
+  assert.equal(profile.description, '<p>Hello bio</p>');
+  assert.equal(profile.followers, 42);
+  assert.equal(profile.characters, 2);
+  assert.equal(profile.chats, 900);
+
+  const works = await janitorAuthorProjects('creator-1', fetchMock);
+  assert.equal(works.length, 2);
+  assert.equal(works[0].id, 'a1');
+  assert.equal(works[0].authorId, 'creator-1');
+  assert.equal(works[0].chats, 123);
+  assert.deepEqual(works[0].topics, ['fluff']);
+  assert.equal(works[1].chats, 456);
+  assert.equal(works[1].nsfw, true);
+  assert.ok(urls.some((url) => url.includes('/api/creators/creator-1/characters?')));
+  assert.ok(urls.some((url) => url.includes('limit=100') && url.includes('availability=all')));
 });
 
 test('Janitor import converts archived Character Card V2 fields', async () => {

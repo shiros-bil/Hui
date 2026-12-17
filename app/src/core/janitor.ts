@@ -100,24 +100,33 @@ export function stripHtml(value: unknown): string {
     : '';
 }
 
+function numeric(value: unknown): number | undefined {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
 export function toJanitorNode(raw: any): JanitorNode | undefined {
   const id = str(raw?.characterId ?? raw?.character_id ?? raw?.id);
   if (!id) return undefined;
   const descriptionHtml = str(raw.rawDescription ?? raw.raw_description ?? raw.description);
   const plain = str(raw.description) || stripHtml(descriptionHtml);
-  const stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
-  const favRaw = stats.favoritesCount;
+  const stats = raw.stats && typeof raw.stats === 'object'
+    ? raw.stats
+    : raw.rawData?.stats && typeof raw.rawData.stats === 'object' ? raw.rawData.stats : {};
+  const favRaw = stats.favoritesCount ?? raw.favoritesCount ?? raw.favoriteCount;
   const favCount = typeof favRaw === 'number'
     ? favRaw
     : typeof favRaw?.favoritesCount === 'number'
       ? favRaw.favoritesCount
-      : typeof raw.favoritesCount === 'number' ? raw.favoritesCount : 0;
+      : numeric(raw.favoritesCount ?? raw.favoriteCount) ?? 0;
   const topics = Array.isArray(raw.tags)
     ? raw.tags.map((tag: any) => (typeof tag === 'string' ? tag : str(tag?.slug || tag?.name))).filter(Boolean)
     : [];
   const author = str(raw.creatorName ?? raw.creator_name) || undefined;
   const authorId = str(raw.creatorId ?? raw.creator_id) || undefined;
   const avatar = str(raw.avatarDisplayUrl ?? raw.avatar_display_url ?? raw.avatar) || (typeof raw.avatarVariantUrls?.card === 'string' ? raw.avatarVariantUrls.card : '');
+  const chats = numeric(stats.chat) ?? numeric(raw.chatCount) ?? numeric(raw.chats) ?? 0;
+  const tokens = numeric(raw.totalTokens) ?? numeric(raw.total_tokens) ?? numeric(raw.projectedTotalTokens) ?? numeric(raw.tokenCounts?.total_tokens);
   return {
     id,
     name: str(raw.name ?? raw.chatName ?? raw.chat_name) || 'Без имени',
@@ -127,11 +136,11 @@ export function toJanitorNode(raw: any): JanitorNode | undefined {
     authorId,
     avatar,
     nsfw: !!(raw.isNsfw ?? raw.is_nsfw ?? raw.isNsfwImage ?? raw.is_image_nsfw),
-    chats: typeof stats.chat === 'number' ? stats.chat : 0,
+    chats,
     favorites: favCount,
-    tokens: typeof raw.totalTokens === 'number' ? raw.totalTokens : typeof raw.total_tokens === 'number' ? raw.total_tokens : undefined,
+    tokens,
     topics,
-    createdAt: str(raw.first_published_at ?? raw.source_posted_at ?? raw.created_at) || undefined,
+    createdAt: str(raw.first_published_at ?? raw.source_posted_at ?? raw.created_at ?? raw.createdAt) || undefined,
     importDisabled: raw.downloads_disabled === true || raw.downloadsDisabled === true,
     raw,
   };
@@ -171,7 +180,87 @@ async function dataCatFetch(url: string, init: any, f: FetchFn): Promise<any> {
   return res;
 }
 
-export interface JanitorPage { nodes: JanitorNode[]; hasNext: boolean }
+export interface JanitorProfile {
+  id: string;
+  username: string;
+  name: string;
+  avatar?: string;
+  description: string;
+  followers?: number;
+  characters?: number;
+  chats?: number;
+}
+
+function firstHtml(...values: unknown[]): string {
+  for (const value of values) if (typeof value === 'string' && stripHtml(value)) return value;
+  return '';
+}
+
+function creatorAvatar(c: any): string | undefined {
+  const candidates = [
+    c?.avatarDisplayUrl, c?.avatar_display_url, c?.avatarSelfArchiveUrl, c?.avatar_self_archive_url,
+    c?.avatarVariantUrls?.card, c?.avatar_variant_urls?.card, c?.avatarSourceUrl, c?.avatar_source_url,
+  ];
+  for (const candidate of candidates) {
+    const url = str(candidate);
+    if (url) return url;
+  }
+  const raw = str(c?.avatar);
+  if (!raw) return undefined;
+  if (/^(?:https?:)?\/\//i.test(raw)) return raw;
+  return `https://ella.janitorai.com/avatars/${raw.replace(/^\/+/, '')}`;
+}
+
+/** Author profile from the DataCat creator endpoint (same fields the archive site displays). */
+export async function janitorProfile(authorId: string, f: FetchFn): Promise<JanitorProfile> {
+  const res = await dataCatFetch(`${DATACAT_API}/api/creators/${encodeURIComponent(authorId)}`, {}, f);
+  if (!res.ok) throw new Error(`Не удалось загрузить профиль (HTTP ${res.status})`);
+  const json = await res.json().catch(() => null);
+  const creator = json?.creator;
+  if (!json?.success || !creator) throw new Error('Профиль автора не найден');
+  const id = firstText(creator.creatorId, creator.creator_id, creator.id, authorId);
+  const username = firstText(creator.userName, creator.user_name, creator.rawProfile?.user_name, id);
+  return {
+    id,
+    username,
+    name: firstText(creator.displayName, creator.userName, creator.user_name, username),
+    avatar: creatorAvatar(creator),
+    description: firstHtml(
+      creator.aboutMeHtml, creator.about_me_html, creator.rawProfile?._rendered_about_me,
+      creator.rawProfile?._raw_about_me, creator.aboutMe, creator.rawProfile?.about_me,
+    ),
+    followers: numeric(creator.followersCount ?? creator.followers_count ?? creator.rawProfile?.followers_count),
+    characters: numeric(creator.charCount ?? creator.characterCount ?? creator.materialsCount),
+    chats: numeric(creator.totalChats ?? creator.total_chats),
+  };
+}
+
+/** All public characters of a Janitor AI creator, loaded page by page from DataCat. */
+export async function janitorAuthorProjects(authorId: string, f: FetchFn): Promise<JanitorNode[]> {
+  const all = new Map<string, JanitorNode>();
+  const PAGE = 100;
+  for (let offset = 0; offset < 10000; offset += PAGE) {
+    const params = new URLSearchParams({
+      limit: String(PAGE), offset: String(offset), order: 'creation_date', sortBy: 'creation_date',
+      sortDir: 'desc', availability: 'all',
+    });
+    const res = await dataCatFetch(`${DATACAT_API}/api/creators/${encodeURIComponent(authorId)}/characters?${params}`, {}, f);
+    if (!res.ok) throw new Error(`Не удалось загрузить работы автора (HTTP ${res.status})`);
+    const json = await res.json().catch(() => null);
+    if (!json?.success) throw new Error('Janitor AI вернул ошибку загрузки работ автора');
+    const rows = Array.isArray(json.list) ? json.list : Array.isArray(json.characters) ? json.characters : null;
+    if (!rows) throw new Error('Janitor AI не вернул список работ автора');
+    let added = 0;
+    for (const raw of rows) {
+      const node = toJanitorNode(raw);
+      if (node && !all.has(node.id)) { all.set(node.id, node); added++; }
+    }
+    const total = numeric(json.total);
+    if (rows.length === 0 || added === 0) break;
+    if (total !== undefined ? offset + rows.length >= total : rows.length < PAGE) break;
+  }
+  return [...all.values()];
+}
 
 const RAW_BATCH_SIZE = 50; // DataCat caps recent-public at 50 items per request
 const MAX_SFW_BATCHES_PER_PAGE = 20;

@@ -1,6 +1,6 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { searchCatalogPage } from '../catalog';
+import { janitorToCatalogItem, searchCatalogPage } from '../catalog';
 import { clearJanitorCache } from '../janitor';
 
 const identify = { ok: true, status: 200, json: async () => ({ success: true, sessionToken: 'tok' }) };
@@ -68,6 +68,15 @@ test('combined catalog supports random sort on both sources', async () => {
     assert.equal(params.get('countOnly'), null);
   }
   assert.deepEqual(page.items.map((item) => item.name), ['Rand', 'Janitor Rand']);
+});
+
+test('Janitor catalog items keep author id for the in-app author profile', () => {
+  const item = janitorToCatalogItem({
+    id: 'j1', name: 'J1', description: '', tagline: '', author: 'Writer', authorId: 'creator-1',
+    avatar: '', nsfw: false, chats: 10, favorites: 2, topics: [], raw: {},
+  });
+  assert.equal(item.authorId, 'creator-1');
+  assert.equal(item.authorUrl, 'https://janitorai.com/profiles/creator-1');
 });
 
 test('combined catalog keeps results from the healthy source when one API fails', async () => {

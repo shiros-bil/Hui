@@ -20,6 +20,7 @@ export interface CatalogItem {
   description: string;
   topics: string[];
   author?: string;
+  authorId?: string;
   anonymous?: boolean;
   authorUrl?: string;
   externalUrl?: string;
@@ -100,6 +101,7 @@ export function janitorToCatalogItem(n: JanitorNode): CatalogItem {
     description: n.description ?? '',
     topics: Array.isArray(n.topics) ? n.topics : [],
     author,
+    authorId: n.authorId,
     anonymous: !author,
     authorUrl: n.authorId ? `${JANITOR_PROFILE_URL}${encodeURIComponent(n.authorId)}` : undefined,
     externalUrl: `${JANITOR_URL}${encodeURIComponent(n.id)}`,
