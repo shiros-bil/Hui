@@ -112,7 +112,7 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
   const [open, setOpen] = useState<CatalogItem | null>(null);
   const [reveal, setReveal] = useState(false);
   useEffect(() => setReveal(false), [open]);
-  const blurred = (n: CatalogItem) => n.nsfw && s.chubNsfw && s.blurNsfw;
+  const blurred = (n: CatalogItem) => n.nsfw && s.blurNsfw;
   const [importing, setImporting] = useState(false);
   const [showTags, setShowTags] = useState(false);
   const [tr, setTr] = useState<Record<string, string>>({});
@@ -163,7 +163,8 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
         visible = filtered.slice((target - 1) * PAGE_SIZE, target * PAGE_SIZE);
         more = target * PAGE_SIZE < filtered.length;
       } else {
-        const res = await searchCatalogPage({ source, kind, search, tags, sort, page: target, perPage: PAGE_SIZE, nsfw: s.chubNsfw }, appFetch);
+        // Random order deliberately mixes both SFW and NSFW cards from all sites.
+        const res = await searchCatalogPage({ source, kind, search, tags, sort, page: target, perPage: PAGE_SIZE, nsfw: sort === 'random' ? true : s.chubNsfw }, appFetch);
         visible = res.items;
         more = res.hasNext;
         if (res.errors) setSourceErrors(res.errors);

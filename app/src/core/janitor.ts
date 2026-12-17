@@ -228,7 +228,7 @@ async function fetchJanitorBatch(q: JanitorQuery, tagIds: number[], offset: numb
 
 const RANDOM_SORTS = ['chat_count', 'fresh', 'first_published', 'score', 'messages_per_chat'] as const;
 type RandomServerSort = typeof RANDOM_SORTS[number];
-const RANDOM_TAG_IDS = TAGS.map(([id]) => id).filter((id) => id !== 46); // skip Smut so safe cards are easier to find
+const RANDOM_TAG_IDS = TAGS.map(([id]) => id);
 const RANDOM_VARIANTS = 6;
 
 function shuffled<T>(items: T[]): T[] {
