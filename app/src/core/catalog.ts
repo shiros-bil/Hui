@@ -7,7 +7,7 @@ import type { FetchFn } from './providers';
 export type CatalogSource = 'all' | 'chub' | 'janitor';
 export type CatalogSingleSource = 'chub' | 'janitor';
 export type CatalogKind = 'characters' | 'lorebooks';
-export type CatalogSort = 'popular' | 'stars' | 'trending' | 'latest';
+export type CatalogSort = 'popular' | 'stars' | 'trending' | 'latest' | 'random';
 
 export interface CatalogItem {
   key: string;
@@ -55,6 +55,7 @@ const CHUB_SORTS: Record<CatalogSort, ChubSort> = {
   stars: 'star_count',
   trending: 'last_activity_at',
   latest: 'created_at',
+  random: 'random',
 };
 
 const JANITOR_SORTS: Record<CatalogSort, JanitorSort> = {
@@ -62,6 +63,7 @@ const JANITOR_SORTS: Record<CatalogSort, JanitorSort> = {
   stars: 'chat_count',
   trending: 'fresh',
   latest: 'first_published',
+  random: 'random',
 };
 
 export function chubToCatalogItem(n: ChubNode, kind: CatalogKind): CatalogItem {

@@ -20,6 +20,7 @@ const SORTS: { value: CatalogSort; label: string; icon: keyof typeof Ionicons.gl
   { value: 'popular', label: 'Популярные', icon: 'trending-up' },
   { value: 'trending', label: 'Активные', icon: 'pulse' },
   { value: 'latest', label: 'Новые', icon: 'sparkles' },
+  { value: 'random', label: 'Случайные', icon: 'shuffle' },
   { value: 'stars', label: 'Звёзды', icon: 'star', chubOnly: true },
 ];
 
@@ -153,6 +154,12 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
           selectedTags.every((tag) => item.topics.some((topic) => topic.toLowerCase() === tag)));
         if (sort === 'stars') filtered.sort((a, b) => b.stars - a.stars);
         if (sort === 'popular') filtered.sort((a, b) => b.downloads - a.downloads);
+        if (sort === 'random') {
+          for (let i = filtered.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [filtered[i], filtered[j]] = [filtered[j], filtered[i]];
+          }
+        }
         visible = filtered.slice((target - 1) * PAGE_SIZE, target * PAGE_SIZE);
         more = target * PAGE_SIZE < filtered.length;
       } else {

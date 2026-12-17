@@ -10,8 +10,8 @@ export const DATACAT_API = 'https://datacat.run';
 export const JANITOR_URL = 'https://janitorai.com/characters/';
 export const JANITOR_PROFILE_URL = 'https://janitorai.com/profiles/';
 
-/** DataCat archive sort values supported by /characters/recent-public. */
-export type JanitorSort = 'chat_count' | 'fresh' | 'first_published';
+/** DataCat archive sort values supported by /characters/recent-public (plus client-side random). */
+export type JanitorSort = 'chat_count' | 'fresh' | 'first_published' | 'random';
 
 export interface JanitorQuery { search: string; tags: string; sort: JanitorSort; page: number; perPage: number; nsfw: boolean }
 
@@ -199,22 +199,72 @@ function sfwCacheKey(q: JanitorQuery): string {
   return JSON.stringify([q.search.trim().toLowerCase(), q.tags.trim().toLowerCase(), q.sort, q.perPage]);
 }
 
-async function fetchJanitorBatch(q: JanitorQuery, tagIds: number[], offset: number, limit: number, f: FetchFn): Promise<RawBatch> {
+function recentPublicParams(q: JanitorQuery, tagIds: number[], offset: number, limit: number, countOnly = false): URLSearchParams {
   const params = new URLSearchParams({
-    limit: String(limit), offset: String(offset), summary: '1', skipCount: '1', sort: q.sort,
+    limit: String(limit), offset: String(offset), summary: '1',
+    // DataCat does not support random sorting; random pages pick a random raw offset instead.
+    sort: q.sort === 'random' ? 'chat_count' : q.sort,
   });
+  if (countOnly) params.set('countOnly', '1');
+  else params.set('skipCount', '1');
   const search = q.search.trim();
   if (search) params.set('search', search);
   if (tagIds.length) {
     params.set('tagIds', tagIds.join(','));
     if (tagIds.length > 1) params.set('tagMatch', 'all');
   }
+  return params;
+}
+
+async function fetchJanitorBatch(q: JanitorQuery, tagIds: number[], offset: number, limit: number, f: FetchFn): Promise<RawBatch> {
+  const params = recentPublicParams(q, tagIds, offset, limit);
   const res = await dataCatFetch(`${DATACAT_API}/api/characters/recent-public?${params}`, {}, f);
   if (!res.ok) throw new Error(`Каталог Janitor AI недоступен (HTTP ${res.status})`);
   const json = await res.json().catch(() => null);
   if (!json?.success || !Array.isArray(json.characters)) throw new Error('Каталог Janitor AI вернул некорректный ответ');
   const nodes = json.characters.map(toJanitorNode).filter((node: JanitorNode | undefined): node is JanitorNode => !!node);
   return { nodes, rawCount: json.characters.length, hasMore: !!json.hasMore };
+}
+
+async function fetchJanitorTotal(q: JanitorQuery, tagIds: number[], f: FetchFn): Promise<number> {
+  try {
+    const params = recentPublicParams(q, tagIds, 0, 0, true);
+    const res = await dataCatFetch(`${DATACAT_API}/api/characters/recent-public?${params}`, {}, f);
+    if (!res.ok) return 0;
+    const json = await res.json().catch(() => null);
+    const total = Number(json?.totalCount);
+    return Number.isFinite(total) && total > 0 ? total : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** A random page of Janitor cards: start at a random archive offset and keep scanning SFW cards. */
+async function janitorRandomSfwPage(q: JanitorQuery, tagIds: number[], perPage: number, f: FetchFn): Promise<JanitorPage> {
+  const total = await fetchJanitorTotal(q, tagIds, f);
+  let cursor = total > 0 ? Math.min(total - 1, Math.max(0, Math.floor(Math.random() * total))) : 0;
+  let zeroPass = cursor === 0;
+  const seen = new Set<string>();
+  const nodes: JanitorNode[] = [];
+  let batches = 0;
+  while (nodes.length < perPage && batches < MAX_SFW_BATCHES_PER_PAGE) {
+    const batch = await fetchJanitorBatch(q, tagIds, cursor, RAW_BATCH_SIZE, f);
+    batches++;
+    for (const node of batch.nodes) {
+      if (node.nsfw || seen.has(node.id)) continue;
+      seen.add(node.id);
+      nodes.push(node);
+      if (nodes.length >= perPage) break;
+    }
+    if (!batch.hasMore || batch.rawCount === 0) {
+      if (zeroPass) break;
+      zeroPass = true;
+      cursor = 0;
+    } else {
+      cursor += batch.rawCount;
+    }
+  }
+  return { nodes, hasNext: true };
 }
 
 /**
@@ -271,9 +321,18 @@ async function janitorSfwPage(q: JanitorQuery, tagIds: number[], targetPage: num
 export async function janitorSearchPage(q: JanitorQuery, f: FetchFn): Promise<JanitorPage> {
   const tagIds = resolveJanitorTagIds(q.tags);
   const targetPage = Math.max(1, q.page);
+  const perPage = Math.max(1, q.perPage);
+
+  if (q.sort === 'random') {
+    if (!q.nsfw) return janitorRandomSfwPage(q, tagIds, perPage, f);
+    const total = await fetchJanitorTotal(q, tagIds, f);
+    const maxOffset = Math.max(0, total - perPage);
+    const offset = total > 0 ? Math.floor(Math.random() * (maxOffset + 1)) : 0;
+    const batch = await fetchJanitorBatch(q, tagIds, offset, Math.min(perPage, RAW_BATCH_SIZE), f);
+    return { nodes: batch.nodes.slice(0, perPage), hasNext: true };
+  }
   if (!q.nsfw) return janitorSfwPage(q, tagIds, targetPage, f);
 
-  const perPage = Math.max(1, q.perPage);
   const batch = await fetchJanitorBatch(q, tagIds, (targetPage - 1) * perPage, Math.min(perPage, RAW_BATCH_SIZE), f);
   return { nodes: batch.nodes.slice(0, perPage), hasNext: batch.hasMore };
 }

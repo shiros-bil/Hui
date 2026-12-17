@@ -40,6 +40,33 @@ test('combined catalog merges Chub and Janitor AI pages and reports pagination',
   assert.equal(page.errors, undefined);
 });
 
+test('combined catalog supports random sort on both sources', async () => {
+  let chubSort = '';
+  let chubNonce = '';
+  const datacatUrls: string[] = [];
+  const page = await searchCatalogPage({ ...query, sort: 'random' }, async (url) => {
+    if (url.startsWith('https://api.chub.ai/search?')) {
+      const params = new URL(url).searchParams;
+      chubSort = params.get('sort') ?? '';
+      chubNonce = params.get('_') ?? '';
+      return { ok: true, json: async () => ({ data: { count: 10, nodes: [{ id: 1, fullPath: 'writer/rand', name: 'Rand', topics: [] }] } }) };
+    }
+    if (url.includes('/api/liberator/identify')) return identify;
+    if (url.includes('/api/characters/recent-public')) {
+      datacatUrls.push(url);
+      const params = new URL(url).searchParams;
+      if (params.get('countOnly') === '1') return { ok: true, json: async () => ({ success: true, totalCount: 10, characters: [] }) };
+      return { ok: true, json: async () => ({ success: true, hasMore: false, characters: [{ characterId: 'jr1', name: 'Janitor Rand', isNsfw: false }] }) };
+    }
+    throw new Error(`unexpected URL ${url}`);
+  });
+  assert.equal(chubSort, 'random');
+  assert.ok(chubNonce.length > 0);
+  assert.ok(datacatUrls.some((url) => new URL(url).searchParams.get('countOnly') === '1'));
+  assert.ok(datacatUrls.some((url) => new URL(url).searchParams.get('limit') === '50'));
+  assert.deepEqual(page.items.map((item) => item.name), ['Rand', 'Janitor Rand']);
+});
+
 test('combined catalog keeps results from the healthy source when one API fails', async () => {
   const page = await searchCatalogPage(query, async (url) => {
     if (url.startsWith('https://api.chub.ai/search?')) return { ok: false, status: 503 };

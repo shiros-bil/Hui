@@ -14,7 +14,7 @@ export interface ChubNode {
   starCount: number; downloads: number; avatar: string; nsfw: boolean; tokens?: number;
 }
 
-export type ChubSort = 'download_count' | 'star_count' | 'last_activity_at' | 'created_at' | 'rating' | 'n_tokens';
+export type ChubSort = 'download_count' | 'star_count' | 'last_activity_at' | 'created_at' | 'rating' | 'n_tokens' | 'random';
 
 export interface ChubQuery { search: string; tags: string; excludeTags: string; sort: ChubSort; page: number; perPage: number; nsfw: boolean; kind: 'characters' | 'lorebooks'; creatorId?: string }
 
@@ -50,6 +50,8 @@ export async function chubSearchPage(q: ChubQuery, f: FetchFn): Promise<ChubPage
   if (q.creatorId) p.set('creator', q.creatorId);
   if (q.tags.trim()) p.set('topics', q.tags.trim());
   if (q.excludeTags.trim()) p.set('excludetopics', q.excludeTags.trim());
+  // Chub caches identical search URLs; a per-request nonce makes every random page actually random.
+  if (q.sort === 'random') p.set('_', `${Date.now()}${Math.random().toString(36).slice(2, 6)}`);
   const res = await f(`${CHUB_API}/search?${p}`, { headers: H });
   if (!res.ok) throw new Error(`Chub недоступен (HTTP ${res.status})`);
   const j = await res.json();
