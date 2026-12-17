@@ -24,6 +24,7 @@ export interface ChatRequest {
   signal?: AbortSignal;
   onToken?: (delta: string, full: string) => void;
   reasoningStage?: 0 | 1 | 2; // 0 = as configured, 1 = safest form, 2 = no thinking params (the API rejected them)
+  noThinkingHeadroom?: boolean; // retry without the extra max_tokens reserved for reasoning
 }
 
 export interface ChatResult extends TokenUsage { text: string; promptTokens?: number; completionTokens?: number; cachedTokens?: number; headers: Record<string, string>; finishReason?: string }
@@ -182,7 +183,20 @@ function openRouterCacheMarks(cfg: ProviderConfig, model: string, messages: any[
 function reasoningOf(cfg: ProviderConfig, req: ChatRequest): ReasoningLevel {
   return req.reasoningStage === 2 ? 'auto' : cfg.reasoning ?? 'auto';
 }
-export const THINK_BUDGET: Record<Exclude<ReasoningLevel, 'auto' | 'off'>, number> = { min: 1024, low: 2048, medium: 8192, high: 24576 };
+export const THINK_BUDGET: Record<Exclude<ReasoningLevel, 'auto' | 'off'>, number> = { min: 1024, low: 2048, medium: 8192, high: 24576, max: 49152 };
+
+/** GLM-5.3/5.4 always think and accept exactly three effort values: low / high / max. */
+const isGlmMaxEffortModel = (model: string) => /glm-5\.(?:3|4)/i.test(model);
+function glmEffort(lvl: ReasoningLevel, safe = false): 'low' | 'high' | 'max' {
+  if (lvl === 'off' || lvl === 'min' || lvl === 'low') return 'low';
+  if (lvl === 'medium') return 'high';
+  if (safe) return 'high';
+  return 'max'; // high/max: GLM "high" is only the middle level, max is the deepest
+}
+function addThinkingHeadroom(body: any, lvl: ReasoningLevel, p: { maxTokens: number }, req: ChatRequest, budget = THINK_BUDGET[lvl as Exclude<ReasoningLevel, 'auto' | 'off'>]) {
+  if (req.noThinkingHeadroom || lvl === 'auto' || lvl === 'off') return;
+  body.max_tokens = p.maxTokens + budget;
+}
 
 // ---------- OpenAI-compatible ----------
 export function buildOpenAIBody(cfg: ProviderConfig, req: ChatRequest) {
@@ -200,11 +214,30 @@ export function buildOpenAIBody(cfg: ProviderConfig, req: ChatRequest) {
   // OpenCode routes reasoning models: low effort keeps hidden thinking short (measured: muse-spark 1310 → 449 reasoning
   // tokens, glm-5.3 945 → 9) so the reply isn't starved by max_tokens. Override with extraBody {"reasoning_effort": …}.
   const lvl = reasoningOf(cfg, req);
-  if (lvl === 'auto') { if (isOpenCode(cfg) && req.reasoningStage !== 2) body.reasoning_effort = 'low'; }
-  else if (cfg.kind === 'openrouter') body.reasoning = lvl === 'off' ? (req.reasoningStage ? { effort: 'low' } : { enabled: false }) : { effort: lvl === 'min' ? (req.reasoningStage ? 'low' : 'minimal') : lvl };
-  else {
-    const safe = !!req.reasoningStage;
-    body.reasoning_effort = safe ? (lvl === 'off' || lvl === 'min' ? 'low' : lvl) : ({ off: 'none', min: 'minimal', low: 'low', medium: 'medium', high: 'high' } as const)[lvl];
+  const safe = !!req.reasoningStage;
+  if (lvl === 'auto') {
+    if (isOpenCode(cfg) && req.reasoningStage !== 2) body.reasoning_effort = 'low';
+  } else if (isGlmMaxEffortModel(req.model)) {
+    // GLM-5.3+ rejects "medium"/"minimal"/"none" and "thinking: disabled"; it only knows low/high/max.
+    const effort = glmEffort(lvl, safe);
+    if (cfg.kind === 'openrouter') body.reasoning = { effort };
+    else body.reasoning_effort = effort;
+    // Its reasoning trace and final answer share max_tokens, so reserve the thinking budget or the
+    // model answers in just a couple of reasoning lines (and may even return empty content).
+    if (!req.noThinkingHeadroom) {
+      const budget = effort === 'max' ? THINK_BUDGET.max : effort === 'high' ? THINK_BUDGET.high : THINK_BUDGET.low;
+      body.max_tokens = p.maxTokens + budget;
+    }
+  } else if (cfg.kind === 'openrouter') {
+    body.reasoning = lvl === 'off'
+      ? (req.reasoningStage ? { effort: 'low' } : { enabled: false })
+      : { effort: lvl === 'min' ? (req.reasoningStage ? 'low' : 'minimal') : (req.reasoningStage && lvl === 'max' ? 'high' : lvl) };
+    addThinkingHeadroom(body, lvl, p, req);
+  } else {
+    body.reasoning_effort = safe
+      ? (lvl === 'off' || lvl === 'min' ? 'low' : lvl === 'max' ? 'high' : lvl)
+      : ({ off: 'none', min: 'minimal', low: 'low', medium: 'medium', high: 'high', max: 'max' } as const)[lvl];
+    addThinkingHeadroom(body, lvl, p, req);
     // Open-weight models (Qwen, GLM, DeepSeek, Kimi…) behind OpenAI-compatible servers switch thinking with these.
     if (lvl === 'off' && !safe && !['openai', 'groq', 'mistral'].includes(cfg.kind)) {
       body.thinking = { type: 'disabled' };
@@ -375,7 +408,7 @@ export function buildGeminiBody(cfg: ProviderConfig, req: ChatRequest) {
   // Thinking models: ask for thought summaries so they can be shown live.
   if (/gemini-(2\.5|[3-9])|thinking/i.test(req.model) && lvl !== 'off' && req.reasoningStage !== 2) generationConfig.thinkingConfig = { includeThoughts: true };
   if (lvl !== 'auto') {
-    if (req.reasoningStage) generationConfig.thinkingConfig = { ...(generationConfig.thinkingConfig ?? {}), thinkingLevel: lvl === 'high' || lvl === 'medium' ? 'high' : 'low' }; // Gemini 3
+    if (req.reasoningStage) generationConfig.thinkingConfig = { ...(generationConfig.thinkingConfig ?? {}), thinkingLevel: lvl === 'high' || lvl === 'medium' || lvl === 'max' ? 'high' : 'low' }; // Gemini 3
     else {
       const budget = lvl === 'off' ? 0 : THINK_BUDGET[lvl];
       generationConfig.thinkingConfig = { ...(generationConfig.thinkingConfig ?? {}), thinkingBudget: budget };
@@ -443,6 +476,11 @@ export async function runChat(cfg: ProviderConfig, key: string, req: ChatRequest
   try {
     return await ADAPTERS[formatFor(cfg, req.model)].chat(cfg, key, req, f);
   } catch (e: any) {
+    // Some providers cap max_tokens tighter than the reasoning headroom: retry with the user's limit.
+    if (e instanceof ApiError && (e.status === 400 || e.status === 422) && !req.noThinkingHeadroom
+      && /max_tokens|max_completion_tokens|max_output_tokens|max output tokens|output token|token limit|too many tokens/i.test(e.message)) {
+      return runChat(cfg, key, { ...req, noThinkingHeadroom: true }, f);
+    }
     // The model/server refused the thinking settings: retry in a safer form, then without them.
     const stage = req.reasoningStage ?? 0;
     const configured = (cfg.reasoning ?? 'auto') !== 'auto' || isOpenCode(cfg);
