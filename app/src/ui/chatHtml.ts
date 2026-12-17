@@ -173,7 +173,7 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
     var av=avatars[m.avatarKey];
     var avh=av?'<img class="av" src="'+esc(av)+'">':'<div class="av">'+esc((m.name||'?').slice(0,1).toUpperCase())+'</div>';
     var sw=(m.swipes>1||(m.canSwipe&&!m.streaming))&&m.role!=='user'?'<div class="sw"><span class="a" data-act="swl">‹</span><span>'+(m.si+1)+'/'+m.swipes+'</span><span class="a" data-act="swr">›</span></div>':'';
-    var ft='<div class="ft">'+(m.role==='user'?'':sw)+(m.meta&&m.role==='user'?'<span class="meta">'+esc(m.meta)+'</span>':'')+(m.streaming||m.role!=='assistant'?'':'<span class="dots tr'+(m.trb?' busy':'')+(m.tro?' on':'')+'" data-act="tr">文A</span>')+(m.streaming?'':'<span class="dots" data-act="menu">•••</span>')+(m.meta&&m.role!=='user'?'<span class="meta">'+esc(m.meta)+'</span>':'')+'</div>';
+    var ft='<div class="ft">'+(m.role==='user'?'':sw)+(m.meta&&m.role==='user'?'<span class="meta">'+esc(m.meta)+'</span>':'')+(m.streaming||m.role!=='assistant'?'':'<span class="dots tr'+(m.trb?' busy':'')+(m.tro?' on':'')+'" data-act="tr">文A</span>')+'<span class="dots" data-act="menu">•••</span>'+(m.meta&&m.role!=='user'?'<span class="meta">'+esc(m.meta)+'</span>':'')+'</div>';
     var flags=(m.pinned?' <span class="pin">📌</span>':'')+(m.excluded?' <span class="pin">⊘</span>':'');
     if(m.att!==undefined) atts[m.id]=m.att;
     var ah=atts[m.id]?'<div class="atts">'+atts[m.id]+'</div>':'';
@@ -184,6 +184,15 @@ ${frameRuntime(nonce, frameCss, 'if(near)window.scrollTo(0,document.body.scrollH
     return d;
   }
   window.setAvatars=function(a){avatars=a;};
+  // Lightweight update for the currently streaming answer: only its HTML changes, so the rest of the
+  // transcript and its controls stay untouched while tokens arrive.
+  window.stream=function(id,html){
+    var ex=document.getElementById('m-'+id);var cc=ex&&ex.querySelector('.c');if(!cc)return false;
+    var box=cc.querySelector('.think.live .thb');var top=box?box.scrollTop:0;var atEnd=box?box.scrollHeight-box.clientHeight-box.scrollTop<8:false;
+    fillC(cc,{id:id,html:html,frame:null,streaming:true});
+    var nb=cc.querySelector('.think.live .thb');if(nb&&box){nb.scrollTop=atEnd?nb.scrollHeight:top;}
+    return true;
+  };
   window.render=function(msgs,scroll){
     var ids={}, thoughts=new Map();
     list.querySelectorAll('.think.live .thb').forEach(function(box){

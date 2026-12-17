@@ -67,6 +67,7 @@ export default function ChatScreen() {
   const aiOk = useRef(false); // card->AI requests confirmed for this chat visit
   const [queued, setQueued] = useState<{ text: string; atts: Attachment[] } | null>(null);
   const lastLen = useRef(-1);
+  const lastPayload = useRef<any[] | null>(null);
   const [runningAction, setRunningAction] = useState(false);
   const generating = useSyncExternalStore(subscribeGeneration, () => !!id && isGenerating(id));
   const busy = runningAction || generating;
@@ -119,6 +120,30 @@ export default function ChatScreen() {
     const fresh = chat.messages.slice(Math.max(0, lastLen.current)).some((m) => m.role === 'user');
     const scroll = lastLen.current < 0 || (chat.messages.length > lastLen.current && fresh);
     lastLen.current = chat.messages.length;
+
+    const prev = lastPayload.current;
+    let streamPatch: { id: string; html: string } | null = null;
+    if (prev && prev.length === payload.length && payload.length > 0) {
+      let diff = -1;
+      let onlyStreamingText = true;
+      for (let i = 0; i < payload.length; i++) {
+        const a = prev[i], b = payload[i];
+        if (!a || !b || a.id !== b.id || a.role !== b.role || a.name !== b.name || a.frame !== b.frame || a.meta !== b.meta || a.si !== b.si || a.swipes !== b.swipes || a.pinned !== b.pinned || a.excluded !== b.excluded || a.streaming !== b.streaming || a.canSwipe !== b.canSwipe || a.trb !== b.trb || a.tro !== b.tro || a.att !== b.att || a.avatarKey !== b.avatarKey) {
+          onlyStreamingText = false;
+          break;
+        }
+        if (a.html !== b.html) {
+          if (diff !== -1 || i !== payload.length - 1 || !b.streaming) { onlyStreamingText = false; break; }
+          diff = i;
+        }
+      }
+      if (onlyStreamingText && diff >= 0) streamPatch = { id: payload[diff].id, html: payload[diff].html };
+    }
+    lastPayload.current = payload;
+    if (streamPatch) {
+      web.current?.injectJavaScript(`window.stream(${JSON.stringify(streamPatch.id)},${JSON.stringify(streamPatch.html)});true;`);
+      return;
+    }
     web.current?.injectJavaScript(`window.render(${JSON.stringify(payload)},${scroll});true;`);
   }, [ready, chat, generating, trBusy, regex, s.allowHtml, s.allowScripts, s.showThinking, s.showMsgTime, s.showMsgTokens, s.fileTools]); // eslint-disable-line
 
@@ -257,7 +282,8 @@ export default function ChatScreen() {
 
   // Translate the shown variant again from its original text (or the current text the first time).
   const translateMsg = async (m: Message) => {
-    if (trBusy[m.id] || isGenerating(chat.id)) return;
+    if (trBusy[m.id]) return;
+    if (isGenerating(chat.id)) { alert('Перевод', 'Дождитесь окончания генерации.'); return; }
     const si = m.swipeIndex, sw = m.swipes[si];
     if (!sw) return;
     const src = sw.original ?? sw.text;
@@ -311,7 +337,7 @@ export default function ChatScreen() {
         setSupportMultipleWindows={false}
         onShouldStartLoadWithRequest={(r: { url: string }) => r.url === 'about:blank' || r.url.startsWith('data:')}
         style={{ flex: 1, backgroundColor: bgUri ? 'transparent' : c.bg }}
-        onLoadStart={() => { sentAtt.current.clear(); lastLen.current = -1; setReady(false); }}
+        onLoadStart={() => { sentAtt.current.clear(); lastLen.current = -1; lastPayload.current = null; setReady(false); }}
       />
       </View>
       <View style={{ paddingHorizontal: 10, paddingTop: 6, paddingBottom: (kb > 0 ? kb : ins.bottom) + 8, backgroundColor: c.bg }}>
@@ -378,11 +404,11 @@ export default function ChatScreen() {
                 ['copy-outline', 'Копировать', () => Clipboard.setStringAsync(M.swipes[M.swipeIndex]?.text ?? '')],
                 ...(M.swipes[M.swipeIndex]?.original !== undefined ? [['language-outline', 'Показать оригинал (до перевода)', () => updateMessage(chat.id, M.id, (x) => ({ ...x, swipes: x.swipes.map((w, i) => (i === x.swipeIndex && w.original !== undefined ? { ...w, text: w.original, original: undefined } : w)) }))]] : []),
                 ['create-outline', 'Редактировать', () => setEdit({ m: M, text: M.swipes[M.swipeIndex]?.text ?? '' })],
-                ...(M.role === 'assistant' ? [
+                ...(!generating && M.role === 'assistant' ? [
                   ['refresh-outline', 'Повторная генерация (новый вариант)', () => run(generate(chat.id, { type: 'swipe', messageId: M.id }, tick))],
                   ['arrow-forward-outline', 'Продолжить генерацию', () => run(generate(chat.id, { type: 'continue', messageId: M.id }, tick))],
                 ] : []),
-                ...(isLast && M.role === 'user' ? [['sparkles-outline', 'Сгенерировать ответ', () => run(generate(chat.id, { type: 'new' }, tick))]] : []),
+                ...(!generating && isLast && M.role === 'user' ? [['sparkles-outline', 'Сгенерировать ответ', () => run(generate(chat.id, { type: 'new' }, tick))]] : []),
                 [M.pinned ? 'pin' : 'pin-outline', M.pinned ? 'Открепить' : 'Закрепить (всегда в контексте)', () => updateMessage(chat.id, M.id, (x) => ({ ...x, pinned: !x.pinned }))],
                 [M.excluded ? 'eye-outline' : 'eye-off-outline', M.excluded ? 'Вернуть в контекст' : 'Исключить из контекста', () => updateMessage(chat.id, M.id, (x) => ({ ...x, excluded: !x.excluded }))],
                 ['git-branch-outline', 'Создать ветку отсюда', () => { const b = branchFrom(chat.id, M.id); if (b) router.push(`/chat/${b.id}`); }],
