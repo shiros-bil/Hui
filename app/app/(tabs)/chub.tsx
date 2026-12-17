@@ -23,12 +23,6 @@ const SORTS: { value: CatalogSort; label: string; icon: keyof typeof Ionicons.gl
   { value: 'stars', label: 'Звёзды', icon: 'star', chubOnly: true },
 ];
 
-const SOURCES: { value: CatalogSource; label: string; icon: keyof typeof Ionicons.glyphMap; tone?: string }[] = [
-  { value: 'all', label: 'Все сайты', icon: 'layers-outline' },
-  { value: 'chub', label: 'Chub', icon: 'planet-outline', tone: '#3B82F6' },
-  { value: 'janitor', label: 'Janitor AI', icon: 'sparkles-outline', tone: '#A855F7' },
-];
-
 const SOURCE_LABEL: Record<CatalogSingleSource, string> = { chub: 'Chub', janitor: 'Janitor AI' };
 const SOURCE_COLOR: Record<CatalogSingleSource, string> = { chub: '#3B82F6', janitor: '#A855F7' };
 const NSFW_RED = '#E5484D';
@@ -82,10 +76,10 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
     return () => { alive = false; };
   }, [authorUsername]);
 
-  // Author profile screens always browse Chub; the main catalog can switch between sites.
-  const source: CatalogSource = authorUsername ? 'chub' : (s.catalogSource ?? 'all');
+  // The main catalog is always the combined Chub + Janitor AI feed; author profiles browse Chub.
+  const source: CatalogSource = authorUsername ? 'chub' : 'all';
   const [kindState, setKind] = useState<CatalogKind>('characters');
-  const kind: CatalogKind = source === 'janitor' ? 'characters' : kindState;
+  const kind: CatalogKind = kindState;
 
   const openExternal = (url?: string) => { if (url) Linking.openURL(url).catch(() => alert('Не удалось открыть браузер')); };
   const visitAuthor = (item: CatalogItem) => {
@@ -177,15 +171,6 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
   }, [search, tags, sort, kind, s.chubNsfw, authorUsername, source]); // eslint-disable-line
   useEffect(() => { load(1); }, [sort, kind, s.chubNsfw, authorUsername, source]); // eslint-disable-line
 
-  const switchSource = (next: CatalogSource) => {
-    if (next === source) return;
-    animateLayout();
-    setOpen(null);
-    setSourceErrors({});
-    if (next !== 'chub' && sort === 'stars') setSort('popular');
-    useStore.getState().setSettings({ catalogSource: next });
-  };
-
   const doImport = async (item: CatalogItem) => {
     if (item.importDisabled) { alert('Импорт недоступен', 'Автор запретил скачивание карточки. Её можно открыть на сайте.'); return; }
     setImporting(true);
@@ -241,27 +226,6 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
             {!!profileError && <T size={12} color={c.dim}>{profileError}</T>}
             <Btn kind="ghost" icon="open-outline" title="Профиль на Chub" onPress={() => { Linking.openURL('https://chub.ai/users/' + encodeURIComponent(profile?.username || authorUsername)).catch(() => alert('Не удалось открыть браузер')); }} />
           </Card>}
-
-          {!authorUsername && (
-            <View style={{ marginBottom: 12 }}>
-              <View style={{ flexDirection: 'row', backgroundColor: c.card, borderRadius: 16, padding: 4, borderWidth: 1, borderColor: c.border, gap: 4 }}>
-                {SOURCES.map((opt) => {
-                  const active = source === opt.value;
-                  const bg = active ? (opt.tone ?? c.accent) : 'transparent';
-                  const fg = active ? (opt.tone ? '#fff' : c.onAccent) : c.sub;
-                  return (
-                    <Pressable key={opt.value} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={() => switchSource(opt.value)} style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, height: 38, borderRadius: 12, backgroundColor: bg, opacity: pressed ? 0.75 : 1 })}>
-                      <Ionicons name={opt.icon} size={15} color={fg} />
-                      <T size={13} bold color={fg} numberOfLines={1}>{opt.label}</T>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <T size={11} color={c.dim} style={{ marginTop: 6, marginLeft: 4 }}>
-                {source === 'chub' ? 'Каталог Chub' : source === 'janitor' ? 'Janitor AI · открытый архив DataCat' : 'Chub + Janitor AI (открытый архив DataCat)'}
-              </T>
-            </View>
-          )}
 
           {Object.entries(sourceErrors).map(([src, message]) => (
             <View key={src} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.card, borderRadius: 12, borderWidth: 1, borderColor: c.border, paddingHorizontal: 12, paddingVertical: 9, marginBottom: 10 }}>
@@ -319,9 +283,27 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
               <T bold numberOfLines={1}>{t(item.name)}</T>
               {authorLink(item)}
               <T color={c.sub} size={12} numberOfLines={2}>{t(item.tagline)}</T>
-              {item.source === 'chub'
-                ? <T color={c.dim} size={11}><T size={11} color={STAR}>★</T> {item.stars} · ⬇ {item.downloads}</T>
-                : <T color={c.dim} size={11}>💬 {item.downloads}{item.favorites ? ` · ♥ ${item.favorites}` : ''}</T>}
+              {item.source === 'chub' ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons name="star" size={12} color={STAR} />
+                  <T color={c.dim} size={11}>{item.stars}</T>
+                  <T color={c.dim} size={11}>·</T>
+                  <Ionicons name="download-outline" size={12} color={c.sub} />
+                  <T color={c.dim} size={11}>{item.downloads}</T>
+                </View>
+              ) : (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={12} color={c.sub} />
+                  <T color={c.dim} size={11}>{item.downloads}</T>
+                  {item.favorites ? (
+                    <>
+                      <T color={c.dim} size={11}>·</T>
+                      <Ionicons name="heart" size={12} color={NSFW_RED} />
+                      <T color={c.dim} size={11}>{item.favorites}</T>
+                    </>
+                  ) : null}
+                </View>
+              )}
             </View>
           </Card>
         )}
