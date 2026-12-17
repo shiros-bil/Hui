@@ -234,16 +234,14 @@ export default function Chub({ authorUsername }: { authorUsername?: string } = {
             </View>
           ))}
 
-          {source !== 'janitor' && (
-            <View style={{ flexDirection: 'row', backgroundColor: c.card, borderRadius: 16, padding: 4, borderWidth: 1, borderColor: c.border, marginBottom: 12 }}>
-              {([['characters', 'Персонажи', 'people'], ['lorebooks', 'Лорбуки', 'book']] as const).map(([v, l, ic]) => (
-                <Pressable key={v} onPress={() => { animateLayout(); setKind(v); }} style={{ flex: 1, flexDirection: 'row', gap: 6, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: kind === v ? c.accent : 'transparent' }}>
-                  <Ionicons name={ic} size={16} color={kind === v ? c.onAccent : c.sub} />
-                  <T bold size={14} color={kind === v ? c.onAccent : c.sub}>{l}</T>
-                </Pressable>
-              ))}
-            </View>
-          )}
+          <View style={{ flexDirection: 'row', backgroundColor: c.card, borderRadius: 16, padding: 4, borderWidth: 1, borderColor: c.border, marginBottom: 12 }}>
+            {([['characters', 'Персонажи', 'people'], ['lorebooks', 'Лорбуки', 'book']] as const).map(([v, l, ic]) => (
+              <Pressable key={v} onPress={() => { animateLayout(); setKind(v); }} style={{ flex: 1, flexDirection: 'row', gap: 6, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: kind === v ? c.accent : 'transparent' }}>
+                <Ionicons name={ic} size={16} color={kind === v ? c.onAccent : c.sub} />
+                <T bold size={14} color={kind === v ? c.onAccent : c.sub}>{l}</T>
+              </Pressable>
+            ))}
+          </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.border, paddingLeft: 14, height: 48, marginBottom: 10 }}>
             <Ionicons name="search" size={18} color={c.dim} />
             <TextInput placeholder="Поиск в каталоге" placeholderTextColor={c.dim} value={search} onChangeText={setSearch} onSubmitEditing={() => load(1)} returnKeyType="search" style={{ flex: 1, color: c.text, fontSize: 15, paddingHorizontal: 10 }} />
