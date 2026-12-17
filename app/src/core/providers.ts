@@ -185,12 +185,54 @@ function reasoningOf(cfg: ProviderConfig, req: ChatRequest): ReasoningLevel {
 export const THINK_BUDGET: Record<Exclude<ReasoningLevel, 'auto' | 'off'>, number> = { min: 1024, low: 2048, medium: 8192, high: 24576 };
 
 /** GLM-5.3/5.4 always think and accept exactly three effort values: low / high / max. */
-const isGlmMaxEffortModel = (model: string) => /glm-5\.(?:3|4)/i.test(model);
+const isGlm53Model = (model: string) => /glm-5\.(?:3|4)/i.test(model);
+const isGlm52Model = (model: string) => /glm-5\.2(?!\d)/i.test(model);
 function glmEffort(lvl: Exclude<ReasoningLevel, 'auto'>, safe = false): 'low' | 'high' | 'max' {
   if (lvl === 'off' || lvl === 'min' || lvl === 'low') return 'low';
   if (lvl === 'medium') return 'high';
   if (safe) return 'high';
   return 'max'; // app "high" is the deepest choice, while GLM's own "high" is only its middle level
+}
+function setReasoningEffort(body: any, cfg: ProviderConfig, effort: string) {
+  if (cfg.kind === 'openrouter') body.reasoning = { effort };
+  else body.reasoning_effort = effort;
+}
+/** Model-aware reasoning parameters for OpenAI-compatible APIs. Auto = no params, provider default. */
+function applyOpenAIReasoning(body: any, cfg: ProviderConfig, req: ChatRequest) {
+  const lvl = reasoningOf(cfg, req);
+  const safe = !!req.reasoningStage;
+  if (lvl === 'auto') return; // never force a level when the user chose provider default
+  if (isGlm53Model(req.model)) {
+    // GLM-5.3+ rejects "none"/"minimal"/"medium" and "thinking: disabled"; it only knows low/high/max.
+    setReasoningEffort(body, cfg, glmEffort(lvl, safe));
+    return;
+  }
+  if (isGlm52Model(req.model)) {
+    // GLM-5.2 supports disabling thinking, and its effort mapping only resolves to high/max.
+    if (lvl === 'off') {
+      if (safe) return;
+      if (cfg.kind === 'openrouter') body.reasoning = { enabled: false };
+      else { body.thinking = { type: 'disabled' }; body.enable_thinking = false; }
+      return;
+    }
+    setReasoningEffort(body, cfg, lvl === 'high' ? 'max' : 'high');
+    return;
+  }
+  if (cfg.kind === 'openrouter') {
+    body.reasoning = lvl === 'off'
+      ? (req.reasoningStage ? { effort: 'low' } : { enabled: false })
+      : { effort: lvl === 'min' ? (req.reasoningStage ? 'low' : 'minimal') : lvl };
+    return;
+  }
+  body.reasoning_effort = safe
+    ? (lvl === 'off' || lvl === 'min' ? 'low' : lvl)
+    : ({ off: 'none', min: 'minimal', low: 'low', medium: 'medium', high: 'high' } as const)[lvl];
+  // Open-weight models (Qwen, DeepSeek, Kimi…) behind OpenAI-compatible servers switch thinking with these.
+  if (lvl === 'off' && !safe && !['openai', 'groq', 'mistral'].includes(cfg.kind)) {
+    body.thinking = { type: 'disabled' };
+    body.enable_thinking = false;
+    body.chat_template_kwargs = { enable_thinking: false, thinking: false };
+  }
 }
 
 // ---------- OpenAI-compatible ----------
@@ -206,32 +248,7 @@ export function buildOpenAIBody(cfg: ProviderConfig, req: ChatRequest) {
   if (caps.repetitionPenalty && p.repetitionPenalty && p.repetitionPenalty !== 1) body.repetition_penalty = p.repetitionPenalty;
   if (p.stop.length) body.stop = p.stop.slice(0, 4);
   if (req.stream) body.stream_options = { include_usage: true };
-  // OpenCode routes reasoning models: low effort keeps hidden thinking short (measured: muse-spark 1310 → 449 reasoning
-  // tokens, glm-5.3 945 → 9) so the reply isn't starved by max_tokens. Override with extraBody {"reasoning_effort": …}.
-  const lvl = reasoningOf(cfg, req);
-  const safe = !!req.reasoningStage;
-  if (lvl === 'auto') {
-    if (isOpenCode(cfg) && req.reasoningStage !== 2) body.reasoning_effort = 'low';
-  } else if (isGlmMaxEffortModel(req.model)) {
-    // GLM-5.3+ rejects "medium"/"minimal"/"none" and "thinking: disabled"; it only knows low/high/max.
-    const effort = glmEffort(lvl, safe);
-    if (cfg.kind === 'openrouter') body.reasoning = { effort };
-    else body.reasoning_effort = effort;
-  } else if (cfg.kind === 'openrouter') {
-    body.reasoning = lvl === 'off'
-      ? (req.reasoningStage ? { effort: 'low' } : { enabled: false })
-      : { effort: lvl === 'min' ? (req.reasoningStage ? 'low' : 'minimal') : lvl };
-  } else {
-    body.reasoning_effort = safe
-      ? (lvl === 'off' || lvl === 'min' ? 'low' : lvl)
-      : ({ off: 'none', min: 'minimal', low: 'low', medium: 'medium', high: 'high' } as const)[lvl];
-    // Open-weight models (Qwen, GLM, DeepSeek, Kimi…) behind OpenAI-compatible servers switch thinking with these.
-    if (lvl === 'off' && !safe && !['openai', 'groq', 'mistral'].includes(cfg.kind)) {
-      body.thinking = { type: 'disabled' };
-      body.enable_thinking = false;
-      body.chat_template_kwargs = { enable_thinking: false, thinking: false };
-    }
-  }
+  applyOpenAIReasoning(body, cfg, req);
   return { ...body, ...safeJson<object>(cfg.extraBody, {}) };
 }
 
@@ -465,7 +482,7 @@ export async function runChat(cfg: ProviderConfig, key: string, req: ChatRequest
   } catch (e: any) {
     // The model/server refused the thinking settings: retry in a safer form, then without them.
     const stage = req.reasoningStage ?? 0;
-    const configured = (cfg.reasoning ?? 'auto') !== 'auto' || isOpenCode(cfg);
+    const configured = (cfg.reasoning ?? 'auto') !== 'auto';
     if (e instanceof ApiError && (e.status === 400 || e.status === 422) && configured && stage < 2 && REASONING_REJECT.test(e.message)) {
       return runChat(cfg, key, { ...req, reasoningStage: (stage + 1) as 1 | 2 }, f);
     }

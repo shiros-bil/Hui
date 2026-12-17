@@ -442,7 +442,7 @@ test('thinking budget: request bodies per API and fallback when refused', async 
   assert.deepEqual([ds.reasoning_effort, ds.thinking, ds.enable_thinking], ['none', { type: 'disabled' }, false]);
   assert.deepEqual((P.buildOpenAIBody(base('openrouter', 'min'), req) as any).reasoning, { effort: 'minimal' });
   assert.equal((P.buildOpenAIBody(base('openai', undefined), req) as any).reasoning_effort, undefined);
-  assert.equal((P.buildOpenAIBody(base('opencode-go', undefined), req) as any).reasoning_effort, 'low');
+  assert.equal((P.buildOpenAIBody(base('opencode-go', undefined), req) as any).reasoning_effort, undefined);
   const an: any = P.buildAnthropicBody(base('anthropic', 'low'), req);
   assert.deepEqual([an.thinking, an.max_tokens, an.temperature], [{ type: 'enabled', budget_tokens: 2048 }, 3048, 1]);
   const ge: any = P.buildGeminiBody(base('gemini', 'off'), req);
@@ -483,6 +483,20 @@ test('GLM-5.3 maps high reasoning to provider max without changing max_tokens', 
   const or: any = P.buildOpenAIBody(base('openrouter', 'high'), { ...req, model: 'z-ai/glm-5.3' });
   assert.deepEqual(or.reasoning, { effort: 'max' });
   assert.equal(or.max_tokens, 1000);
+
+  // Auto sends no reasoning parameters at all, so the provider uses its own default.
+  for (const kind of ['openai', 'opencode-go', 'openrouter'] as const) {
+    const auto: any = P.buildOpenAIBody(base(kind, undefined), { ...req, model: 'glm-5.3' });
+    assert.equal(auto.reasoning_effort, undefined);
+    assert.equal(auto.reasoning, undefined);
+  }
+
+  // GLM-5.2 accepts only high/max effort and can disable thinking.
+  const g52: any = P.buildOpenAIBody(base('custom', 'high'), { ...req, model: 'glm-5.2' });
+  assert.equal(g52.reasoning_effort, 'max');
+  const g52off: any = P.buildOpenAIBody(base('custom', 'off'), { ...req, model: 'glm-5.2' });
+  assert.equal(g52off.reasoning_effort, undefined);
+  assert.deepEqual(g52off.thinking, { type: 'disabled' });
 
   // Other OpenAI-compatible models keep their usual mapping and max_tokens.
   const gm: any = P.buildOpenAIBody(base('openai', 'high'), { ...req, model: 'm' });
