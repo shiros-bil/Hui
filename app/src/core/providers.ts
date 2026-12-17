@@ -23,6 +23,7 @@ export interface ChatRequest {
   sessionId?: string; // only sent for agent/chat requests where the provider uses it
   signal?: AbortSignal;
   onToken?: (delta: string, full: string) => void;
+  reasoning?: ReasoningLevel; // per-chat thinking level; undefined = provider default ("auto")
   reasoningStage?: 0 | 1 | 2; // 0 = as configured, 1 = safest form, 2 = no thinking params (the API rejected them)
 }
 
@@ -178,9 +179,9 @@ function openRouterCacheMarks(cfg: ProviderConfig, model: string, messages: any[
 }
 
 // ---------- Thinking budget ----------
-/** The configured thinking level, unless a retry dropped it after the API refused the parameters. */
-function reasoningOf(cfg: ProviderConfig, req: ChatRequest): ReasoningLevel {
-  return req.reasoningStage === 2 ? 'auto' : cfg.reasoning ?? 'auto';
+/** The chat's thinking level, unless a retry dropped it after the API refused the parameters. */
+function reasoningOf(req: ChatRequest): ReasoningLevel {
+  return req.reasoningStage === 2 ? 'auto' : req.reasoning ?? 'auto';
 }
 export const THINK_BUDGET: Record<Exclude<ReasoningLevel, 'auto' | 'off'>, number> = { min: 1024, low: 2048, medium: 8192, high: 24576 };
 
@@ -199,7 +200,7 @@ function setReasoningEffort(body: any, cfg: ProviderConfig, effort: string) {
 }
 /** Model-aware reasoning parameters for OpenAI-compatible APIs. Auto = no params, provider default. */
 function applyOpenAIReasoning(body: any, cfg: ProviderConfig, req: ChatRequest) {
-  const lvl = reasoningOf(cfg, req);
+  const lvl = reasoningOf(req);
   const safe = !!req.reasoningStage;
   if (lvl === 'auto') return; // never force a level when the user chose provider default
   if (isGlm53Model(req.model)) {
@@ -338,7 +339,7 @@ export function buildAnthropicBody(cfg: ProviderConfig, req: ChatRequest) {
   if (p.topK > 0) body.top_k = p.topK;
   else if (p.topP < 1) body.top_p = p.topP; // newer models reject temperature+top_p together only when both non-default; keep one
   if (p.stop.length) body.stop_sequences = p.stop;
-  const lvl = reasoningOf(cfg, req);
+  const lvl = reasoningOf(req);
   if (lvl === 'off') { if (!req.reasoningStage) body.thinking = { type: 'disabled' }; }
   else if (lvl !== 'auto') {
     // Extended thinking: the budget counts toward max_tokens, and sampling must stay at defaults.
@@ -408,7 +409,7 @@ export function buildGeminiBody(cfg: ProviderConfig, req: ChatRequest) {
   if (p.stop.length) generationConfig.stopSequences = p.stop.slice(0, 5);
   if (p.frequencyPenalty) generationConfig.frequencyPenalty = p.frequencyPenalty;
   if (p.presencePenalty) generationConfig.presencePenalty = p.presencePenalty;
-  const lvl = reasoningOf(cfg, req);
+  const lvl = reasoningOf(req);
   // Thinking models: ask for thought summaries so they can be shown live.
   if (/gemini-(2\.5|[3-9])|thinking/i.test(req.model) && lvl !== 'off' && req.reasoningStage !== 2) generationConfig.thinkingConfig = { includeThoughts: true };
   if (lvl !== 'auto') {
@@ -482,7 +483,7 @@ export async function runChat(cfg: ProviderConfig, key: string, req: ChatRequest
   } catch (e: any) {
     // The model/server refused the thinking settings: retry in a safer form, then without them.
     const stage = req.reasoningStage ?? 0;
-    const configured = (cfg.reasoning ?? 'auto') !== 'auto';
+    const configured = (req.reasoning ?? 'auto') !== 'auto';
     if (e instanceof ApiError && (e.status === 400 || e.status === 422) && configured && stage < 2 && REASONING_REJECT.test(e.message)) {
       return runChat(cfg, key, { ...req, reasoningStage: (stage + 1) as 1 | 2 }, f);
     }

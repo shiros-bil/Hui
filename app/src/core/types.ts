@@ -134,7 +134,6 @@ export interface ProviderConfig {
   extraBody: string; // JSON merged into request body
   extraHeaders: string; // JSON
   summaryStrength?: 1 | 2 | 3 | 4; // 1 = light (detailed summary) … 4 = maximum (very short)
-  reasoning?: ReasoningLevel; // thinking budget for reasoning models; undefined = provider default
   summaryModel?: string; // model used to compress history (summaries); empty = the chat's model
   // API key lives in secure storage under `key:<id>`
 }
@@ -198,6 +197,7 @@ export interface Chat {
   personaId?: ID;
   providerId?: ID;
   model?: string;
+  reasoning?: ReasoningLevel; // per-chat thinking level; undefined = provider default
   presetId?: ID;
   lorebookIds: ID[]; // chat-local lorebooks
   disabledLorebookIds: ID[];

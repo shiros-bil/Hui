@@ -34,7 +34,7 @@ import { chatShell } from '../../src/ui/chatHtml';
 import { SmartImage } from '../../src/ui/SmartImage';
 import { chatMusic, musicPlaying, pauseMusic, playChatMusic, resumeMusic, stopMusic, useMusicState } from '../../src/state/music';
 import { Btn, IconBtn, Row, T, useTheme } from '../../src/ui/kit';
-import type { Attachment, Message } from '../../src/core/types';
+import type { Attachment, Message, ReasoningLevel } from '../../src/core/types';
 import { pickFiles, pickPhotos, takePhoto } from '../../src/state/attachments';
 import { alert } from '../../src/ui/Dialog';
 import { estimateTokens } from '../../src/core/util';
@@ -44,6 +44,15 @@ import { ActionSheet } from '../../src/ui/ActionSheet';
 // Typings of react-native-webview lag behind React 19 types; runtime API is unchanged.
 const WV = WebView as unknown as React.ComponentType<any>;
 const NONCE = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+const THINKING_OPTIONS: { value: ReasoningLevel | 'auto'; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { value: 'auto', label: 'Авто (по умолчанию)', icon: 'sparkles-outline' },
+  { value: 'off', label: 'Выключено', icon: 'close-circle-outline' },
+  { value: 'min', label: 'Минимальное', icon: 'remove-circle-outline' },
+  { value: 'low', label: 'Низкое', icon: 'arrow-down-circle-outline' },
+  { value: 'medium', label: 'Среднее', icon: 'add-circle-outline' },
+  { value: 'high', label: 'Высокое', icon: 'flash-outline' },
+];
+const THINKING_SHORT: Record<ReasoningLevel | 'auto', string> = { auto: 'Авто', off: 'Выкл', min: 'Мин', low: 'Низ', medium: 'Сред', high: 'Выс' };
 const htmlCache = new Map<string, string>();
 
 export default function ChatScreen() {
@@ -58,7 +67,7 @@ export default function ChatScreen() {
   const [ready, setReady] = useState(false);
   const [text, setText] = useState('');
   const [pendingContext, setPendingContext] = useState<{ command: ContextCommand; chatId: string; version: string; token: number } | null>(null);
-  useEffect(() => { setPendingContext(null); }, [id]);
+  useEffect(() => { setPendingContext(null); setThinkingMenu(false); setInputFocused(false); }, [id]);
   useFocusEffect(useCallback(() => () => setPendingContext(null), [id]));
   const [atts, setAtts] = useState<Attachment[]>([]);
   const [attBusy, setAttBusy] = useState(false);
@@ -73,6 +82,8 @@ export default function ChatScreen() {
   const busy = runningAction || generating;
   const [menu, setMenu] = useState<Message | null>(null);
   const [attMenu, setAttMenu] = useState(false);
+  const [thinkingMenu, setThinkingMenu] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
   const [edit, setEdit] = useState<{ m: Message; text: string } | null>(null);
   const [, force] = useState(0);
   const rootRef = useRef<any>(null);
@@ -174,6 +185,14 @@ export default function ChatScreen() {
   const blitz = s.blitzReplies && !generating && lastScene?.role === 'assistant' ? readBlitz(stripThinking(sceneText)) : null;
   const prov = chatProvider(chat);
   const built = buildFor(chat);
+
+  const setThinking = (value: ReasoningLevel | 'auto') => {
+    const st = useStore.getState();
+    const cur = st.chats.find((c) => c.id === chat.id);
+    if (!cur) return;
+    setThinkingMenu(false);
+    st.upsert('chats', { ...cur, reasoning: value === 'auto' ? undefined : value });
+  };
 
   const run = async (p: Promise<string | null>) => {
     setRunningAction(true);
@@ -377,12 +396,20 @@ export default function ChatScreen() {
           <TextInput
             value={text}
             onChangeText={setText}
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => { setTimeout(() => setInputFocused(false), 150); }}
             placeholder="Сообщение"
             accessibilityLabel="Сообщение"
             placeholderTextColor={c.dim}
             multiline
             style={{ flex: 1, color: c.text, paddingTop: 9, paddingBottom: 9, maxHeight: 150, fontSize: 15 * s.fontScale }}
           />
+          {(inputFocused || thinkingMenu || chat.reasoning !== undefined) && (
+            <Pressable onPress={() => setThinkingMenu(true)} accessibilityRole="button" accessibilityLabel="Мышление" style={{ flexDirection: 'row', alignItems: 'center', gap: 3, height: 34, paddingHorizontal: 7, borderRadius: 17, backgroundColor: chat.reasoning ? c.accent + '22' : c.card2, borderWidth: 1, borderColor: chat.reasoning ? c.accent : c.border, marginBottom: 2 }}>
+              <Ionicons name="sparkles-outline" size={14} color={chat.reasoning ? c.accent : c.sub} />
+              <T size={10} bold color={chat.reasoning ? c.accent : c.sub}>{THINKING_SHORT[chat.reasoning ?? 'auto']}</T>
+            </Pressable>
+          )}
           {busy && (!!text.trim() || atts.length > 0) && <IconBtn icon="stop-circle-outline" size={22} color={c.sub} onPress={() => stopGeneration(chat.id)} />}
           <SendButton busy={busy && !text.trim() && !atts.length} hasText={!!text.trim() || atts.length > 0} onSend={send} onStop={() => stopGeneration(chat.id)} />
         </View>
@@ -393,6 +420,12 @@ export default function ChatScreen() {
         { icon: 'camera-outline', label: 'Камера', onPress: () => addAtts(takePhoto) },
         { icon: 'document-attach-outline', label: 'Файл', onPress: () => addAtts(pickFiles) },
       ]} />
+      <ActionSheet visible={thinkingMenu} title="Мышление" onClose={() => setThinkingMenu(false)} actions={THINKING_OPTIONS.map((o) => ({
+        icon: o.icon,
+        label: o.label + ((chat.reasoning ?? 'auto') === o.value ? '  ✓' : ''),
+        color: (chat.reasoning ?? 'auto') === o.value ? c.accent : undefined,
+        onPress: () => setThinking(o.value),
+      }))} />
       <Modal visible={!!M} transparent animationType="fade" onRequestClose={() => setMenu(null)}>
         <Pressable style={{ flex: 1, backgroundColor: '#000a', justifyContent: 'flex-end' }} onPress={() => setMenu(null)}>
           <Pressable style={{ backgroundColor: c.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 12, paddingBottom: 12 + ins.bottom, borderColor: c.border, borderWidth: 1 }}>

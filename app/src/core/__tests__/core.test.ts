@@ -435,17 +435,18 @@ test('stripDashes keeps hyphens, lists, ranges and code', async () => {
 
 test('thinking budget: request bodies per API and fallback when refused', async () => {
   const P = await import('../providers');
-  const base = (kind: any, reasoning: any) => ({ ...P.newProvider(kind), reasoning });
+  const base = (kind: any) => P.newProvider(kind);
   const req: any = { messages: [{ role: 'user', content: 'hi' }], params: { ...P.newProvider('openai').params, maxTokens: 1000 }, model: 'm', stream: false, kind: 'chat' };
-  assert.equal((P.buildOpenAIBody(base('openai', 'off'), req) as any).reasoning_effort, 'none');
-  const ds: any = P.buildOpenAIBody(base('deepseek', 'off'), req);
+  const withR = (reasoning: any, extra: any = {}) => ({ ...req, ...extra, reasoning });
+  assert.equal((P.buildOpenAIBody(base('openai'), withR('off')) as any).reasoning_effort, 'none');
+  const ds: any = P.buildOpenAIBody(base('deepseek'), withR('off'));
   assert.deepEqual([ds.reasoning_effort, ds.thinking, ds.enable_thinking], ['none', { type: 'disabled' }, false]);
-  assert.deepEqual((P.buildOpenAIBody(base('openrouter', 'min'), req) as any).reasoning, { effort: 'minimal' });
-  assert.equal((P.buildOpenAIBody(base('openai', undefined), req) as any).reasoning_effort, undefined);
-  assert.equal((P.buildOpenAIBody(base('opencode-go', undefined), req) as any).reasoning_effort, undefined);
-  const an: any = P.buildAnthropicBody(base('anthropic', 'low'), req);
+  assert.deepEqual((P.buildOpenAIBody(base('openrouter'), withR('min')) as any).reasoning, { effort: 'minimal' });
+  assert.equal((P.buildOpenAIBody(base('openai'), withR(undefined)) as any).reasoning_effort, undefined);
+  assert.equal((P.buildOpenAIBody(base('opencode-go'), withR(undefined)) as any).reasoning_effort, undefined);
+  const an: any = P.buildAnthropicBody(base('anthropic'), withR('low'));
   assert.deepEqual([an.thinking, an.max_tokens, an.temperature], [{ type: 'enabled', budget_tokens: 2048 }, 3048, 1]);
-  const ge: any = P.buildGeminiBody(base('gemini', 'off'), req);
+  const ge: any = P.buildGeminiBody(base('gemini'), withR('off'));
   assert.deepEqual(ge.generationConfig.thinkingConfig, { thinkingBudget: 0 });
   // Refused twice → third request carries no thinking params.
   const bodies: any[] = [];
@@ -454,52 +455,53 @@ test('thinking budget: request bodies per API and fallback when refused', async 
     if (bodies.length < 3) return { ok: false, status: 400, headers: new Map(), text: async () => JSON.stringify({ error: { message: 'Unrecognized request argument supplied: reasoning_effort' } }) };
     return { ok: true, status: 200, headers: new Map(), json: async () => ({ choices: [{ message: { content: 'OK' } }] }) };
   };
-  const r = await P.runChat(base('openai', 'off'), 'k', req, f);
+  const r = await P.runChat(base('openai'), 'k', withR('off'), f);
   assert.equal(r.text, 'OK');
   assert.deepEqual(bodies.map((b) => b.reasoning_effort), ['none', 'low', undefined]);
 });
 
 test('GLM-5.3 maps high reasoning to provider max without changing max_tokens', async () => {
   const P = await import('../providers');
-  const base = (kind: any, reasoning: any) => ({ ...P.newProvider(kind), reasoning });
+  const base = (kind: any) => P.newProvider(kind);
   const req: any = { messages: [{ role: 'user', content: 'hi' }], params: { ...P.newProvider('openai').params, maxTokens: 1000 }, model: 'glm-5.3', stream: false, kind: 'chat' };
+  const withR = (reasoning: any, extra: any = {}) => ({ ...req, ...extra, reasoning });
 
   // The app's highest choice ("high") is GLM's deepest level, not its middle "high".
-  const hi: any = P.buildOpenAIBody(base('opencode-go', 'high'), req);
+  const hi: any = P.buildOpenAIBody(base('opencode-go'), withR('high'));
   assert.equal(hi.reasoning_effort, 'max');
   assert.equal(hi.max_tokens, 1000);
   assert.equal(hi.thinking, undefined);
 
-  const med: any = P.buildOpenAIBody(base('custom', 'medium'), req);
+  const med: any = P.buildOpenAIBody(base('custom'), withR('medium'));
   assert.equal(med.reasoning_effort, 'high');
   assert.equal(med.max_tokens, 1000);
 
   // GLM-5.3 cannot be switched off without a provider error — use its shortest mode instead.
-  const off: any = P.buildOpenAIBody(base('deepseek', 'off'), req);
+  const off: any = P.buildOpenAIBody(base('deepseek'), withR('off'));
   assert.equal(off.reasoning_effort, 'low');
   assert.equal(off.thinking, undefined);
   assert.equal(off.max_tokens, 1000);
 
-  const or: any = P.buildOpenAIBody(base('openrouter', 'high'), { ...req, model: 'z-ai/glm-5.3' });
+  const or: any = P.buildOpenAIBody(base('openrouter'), withR('high', { model: 'z-ai/glm-5.3' }));
   assert.deepEqual(or.reasoning, { effort: 'max' });
   assert.equal(or.max_tokens, 1000);
 
   // Auto sends no reasoning parameters at all, so the provider uses its own default.
   for (const kind of ['openai', 'opencode-go', 'openrouter'] as const) {
-    const auto: any = P.buildOpenAIBody(base(kind, undefined), { ...req, model: 'glm-5.3' });
+    const auto: any = P.buildOpenAIBody(base(kind), withR(undefined));
     assert.equal(auto.reasoning_effort, undefined);
     assert.equal(auto.reasoning, undefined);
   }
 
   // GLM-5.2 accepts only high/max effort and can disable thinking.
-  const g52: any = P.buildOpenAIBody(base('custom', 'high'), { ...req, model: 'glm-5.2' });
+  const g52: any = P.buildOpenAIBody(base('custom'), withR('high', { model: 'glm-5.2' }));
   assert.equal(g52.reasoning_effort, 'max');
-  const g52off: any = P.buildOpenAIBody(base('custom', 'off'), { ...req, model: 'glm-5.2' });
+  const g52off: any = P.buildOpenAIBody(base('custom'), withR('off', { model: 'glm-5.2' }));
   assert.equal(g52off.reasoning_effort, undefined);
   assert.deepEqual(g52off.thinking, { type: 'disabled' });
 
   // Other OpenAI-compatible models keep their usual mapping and max_tokens.
-  const gm: any = P.buildOpenAIBody(base('openai', 'high'), { ...req, model: 'm' });
+  const gm: any = P.buildOpenAIBody(base('openai'), withR('high', { model: 'm' }));
   assert.equal(gm.reasoning_effort, 'high');
   assert.equal(gm.max_tokens, 1000);
 });
