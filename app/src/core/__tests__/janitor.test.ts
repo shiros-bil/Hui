@@ -1,8 +1,10 @@
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { janitorImportCharacter, janitorSearchPage, resolveJanitorTagIds, stripHtml, toJanitorNode } from '../janitor';
+import { clearJanitorCache, janitorImportCharacter, janitorSearchPage, resolveJanitorTagIds, stripHtml, toJanitorNode } from '../janitor';
 
 const identify = { ok: true, status: 200, json: async () => ({ success: true, sessionToken: 'tok' }) };
+
+beforeEach(() => clearJanitorCache());
 
 test('Janitor tag filter resolves names, slugs and numeric ids', () => {
   assert.deepEqual(resolveJanitorTagIds('male, Enemies to Lovers, 9, unknown-tag'), [1, 45, 9]);
@@ -37,36 +39,73 @@ test('Janitor archive nodes map public metadata without inventing fields', () =>
   assert.equal(toJanitorNode({ name: 'no id' }), undefined);
 });
 
-test('Janitor search sends search, sort and resolved tag ids and hides NSFW client-side', async () => {
-  let listUrl = '';
+test('Janitor search sends search, sort and resolved tag ids and fills a full SFW page', async () => {
+  let listUrls: string[] = [];
   let listHeaders: any = {};
+  const makeBatch = (prefix: string, sfwCount: number) => [
+    ...Array.from({ length: 50 - sfwCount }, (_, i) => ({ characterId: `${prefix}-n${i}`, name: 'NSFW card', isNsfw: true })),
+    ...Array.from({ length: sfwCount }, (_, i) => ({ characterId: `${prefix}-s${i}`, name: `${prefix} SFW ${i}`, isNsfw: false, creatorName: 'Writer', stats: { chat: 100 + i, favoritesCount: 2 } })),
+  ];
   const page = await janitorSearchPage({ search: '  roan ', tags: 'male', sort: 'chat_count', page: 1, perPage: 24, nsfw: false }, async (url, init) => {
     if (url.includes('/api/liberator/identify')) return identify;
-    listUrl = url;
+    listUrls.push(url);
     listHeaders = init.headers;
+    const offset = new URL(url).searchParams.get('offset');
     return {
       ok: true,
       status: 200,
       json: async () => ({
         success: true,
         hasMore: true,
-        characters: [
-          { characterId: 'n1', name: 'NSFW card', isNsfw: true },
-          { characterId: 's1', name: 'SFW card', isNsfw: false, creatorName: 'Writer', stats: { chat: 7, favoritesCount: 2 } },
-        ],
+        characters: offset === '0' ? makeBatch('a', 10) : makeBatch('b', 14),
       }),
     };
   });
-  const params = new URL(listUrl).searchParams;
+  assert.equal(listUrls.length, 2);
+  const params = new URL(listUrls[0]).searchParams;
   assert.equal(params.get('sort'), 'chat_count');
   assert.equal(params.get('search'), 'roan');
   assert.equal(params.get('tagIds'), '1');
-  assert.equal(params.get('limit'), '48');
+  assert.equal(params.get('limit'), '50');
   assert.equal(params.get('offset'), '0');
+  assert.equal(new URL(listUrls[1]).searchParams.get('offset'), '50');
   assert.equal(listHeaders['X-Session-Token'], 'tok');
-  assert.deepEqual(page.nodes.map((node) => node.name), ['SFW card']);
-  assert.equal(page.nodes[0].chats, 7);
+  assert.equal(page.nodes.length, 24);
+  assert.ok(page.nodes.every((node) => !node.nsfw));
+  assert.equal(page.nodes[0].name, 'a SFW 0');
+  assert.equal(page.nodes[0].chats, 100);
   assert.equal(page.hasNext, true);
+});
+
+test('Janitor SFW paging keeps consistent pages and reuses cached batches', async () => {
+  let calls = 0;
+  const fetchPage = async (url: string) => {
+    if (url.includes('/api/liberator/identify')) return identify;
+    calls++;
+    const offset = Number(new URL(url).searchParams.get('offset'));
+    const batchIndex = offset / 50;
+    const characters = Array.from({ length: 50 }, (_, i) => ({
+      characterId: `${batchIndex}-${i}`,
+      name: `Card ${batchIndex}-${i}`,
+      isNsfw: i >= 12,
+    }));
+    return { ok: true, status: 200, json: async () => ({ success: true, hasMore: true, characters }) };
+  };
+  const query = { search: 'sfw-paging', tags: '', sort: 'chat_count' as const, page: 1, perPage: 24, nsfw: false };
+  const first = await janitorSearchPage(query, fetchPage);
+  assert.equal(first.nodes.length, 24);
+  assert.equal(first.hasNext, true);
+  assert.equal(calls, 2);
+
+  const second = await janitorSearchPage({ ...query, page: 2 }, fetchPage);
+  assert.equal(second.nodes.length, 24);
+  assert.equal(calls, 4);
+  assert.notEqual(first.nodes[0].id, second.nodes[0].id);
+
+  const cachedFirst = await janitorSearchPage(query, fetchPage);
+  assert.equal(cachedFirst.nodes.length, 24);
+  assert.equal(cachedFirst.nodes[0].id, first.nodes[0].id);
+  assert.equal(calls, 4);
 });
 
 test('Janitor import converts archived Character Card V2 fields', async () => {

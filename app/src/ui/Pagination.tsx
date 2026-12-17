@@ -11,7 +11,7 @@ export function Pagination({ page, hasNext, loading, onChange }: { page: number;
       <Ionicons name={direction < 0 ? 'chevron-back' : 'chevron-forward'} size={22} color={direction > 0 && !disabled ? c.onAccent : c.text} />
     </Pressable>;
   };
-  return <View style={{ marginTop: 18, padding: 8, borderRadius: 24, backgroundColor: c.card, borderWidth: 1, borderColor: c.border, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+  return <View style={{ marginTop: 28, padding: 8, borderRadius: 24, backgroundColor: c.card, borderWidth: 1, borderColor: c.border, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
     {arrow(-1)}
     <View accessibilityLiveRegion="polite" style={{ flex: 1, alignItems: 'center', gap: 3 }}>
       <T size={10} color={c.sub} style={{ letterSpacing: 1.6 }}>СТРАНИЦА</T>

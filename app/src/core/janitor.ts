@@ -173,14 +173,35 @@ async function dataCatFetch(url: string, init: any, f: FetchFn): Promise<any> {
 
 export interface JanitorPage { nodes: JanitorNode[]; hasNext: boolean }
 
-/** One page of Janitor AI characters from the DataCat open archive. */
-export async function janitorSearchPage(q: JanitorQuery, f: FetchFn): Promise<JanitorPage> {
-  const tagIds = resolveJanitorTagIds(q.tags);
-  // DataCat has no server-side SFW filter; fetch a larger batch and drop NSFW cards locally.
-  const rawLimit = q.nsfw ? q.perPage : Math.max(q.perPage, 48);
-  const offset = (Math.max(1, q.page) - 1) * rawLimit;
+const RAW_BATCH_SIZE = 50; // DataCat caps recent-public at 50 items per request
+const MAX_SFW_BATCHES_PER_PAGE = 20;
+const MAX_SFW_CACHES = 4;
+
+interface RawBatch { nodes: JanitorNode[]; rawCount: number; hasMore: boolean }
+
+interface SfwCache {
+  pages: JanitorNode[][];
+  buffer: JanitorNode[];
+  seen: Set<string>;
+  rawOffset: number;
+  hasMoreRaw: boolean;
+  stopped: boolean;
+}
+
+const sfwCaches = new Map<string, SfwCache>();
+
+/** Drops cached SFW pages; mainly useful between catalog queries in tests. */
+export function clearJanitorCache(): void {
+  sfwCaches.clear();
+}
+
+function sfwCacheKey(q: JanitorQuery): string {
+  return JSON.stringify([q.search.trim().toLowerCase(), q.tags.trim().toLowerCase(), q.sort, q.perPage]);
+}
+
+async function fetchJanitorBatch(q: JanitorQuery, tagIds: number[], offset: number, limit: number, f: FetchFn): Promise<RawBatch> {
   const params = new URLSearchParams({
-    limit: String(rawLimit), offset: String(offset), summary: '1', skipCount: '1', sort: q.sort,
+    limit: String(limit), offset: String(offset), summary: '1', skipCount: '1', sort: q.sort,
   });
   const search = q.search.trim();
   if (search) params.set('search', search);
@@ -192,9 +213,69 @@ export async function janitorSearchPage(q: JanitorQuery, f: FetchFn): Promise<Ja
   if (!res.ok) throw new Error(`Каталог Janitor AI недоступен (HTTP ${res.status})`);
   const json = await res.json().catch(() => null);
   if (!json?.success || !Array.isArray(json.characters)) throw new Error('Каталог Janitor AI вернул некорректный ответ');
-  const all = json.characters.map(toJanitorNode).filter((node: JanitorNode | undefined): node is JanitorNode => !!node);
-  const nodes = q.nsfw ? all : all.filter((node: JanitorNode) => !node.nsfw);
-  return { nodes, hasNext: !!json.hasMore };
+  const nodes = json.characters.map(toJanitorNode).filter((node: JanitorNode | undefined): node is JanitorNode => !!node);
+  return { nodes, rawCount: json.characters.length, hasMore: !!json.hasMore };
+}
+
+/**
+ * DataCat has no server-side SFW filter, so a single raw batch can contain only a couple of safe cards.
+ * Scan consecutive raw batches until the page is full (usually 6 batches for ~24 SFW cards) and cache the
+ * result so paging back/forward does not re-download or shift cards between pages.
+ */
+async function janitorSfwPage(q: JanitorQuery, tagIds: number[], targetPage: number, f: FetchFn): Promise<JanitorPage> {
+  const key = sfwCacheKey(q);
+  let entry = sfwCaches.get(key);
+  if (!entry) {
+    entry = { pages: [], buffer: [], seen: new Set(), rawOffset: 0, hasMoreRaw: true, stopped: false };
+    if (sfwCaches.size >= MAX_SFW_CACHES) {
+      const oldest = sfwCaches.keys().next().value;
+      if (oldest !== undefined) sfwCaches.delete(oldest);
+    }
+    sfwCaches.set(key, entry);
+  }
+  const perPage = Math.max(1, q.perPage);
+
+  while (entry.pages.length < targetPage && !entry.stopped) {
+    let batches = 0;
+    while (entry.buffer.length < perPage && entry.hasMoreRaw && batches < MAX_SFW_BATCHES_PER_PAGE) {
+      const batch = await fetchJanitorBatch(q, tagIds, entry.rawOffset, RAW_BATCH_SIZE, f);
+      batches++;
+      if (batch.rawCount > 0) entry.rawOffset += batch.rawCount;
+      entry.hasMoreRaw = batch.hasMore && batch.rawCount > 0;
+      for (const node of batch.nodes) {
+        if (node.nsfw || entry.seen.has(node.id)) continue;
+        entry.seen.add(node.id);
+        entry.buffer.push(node);
+      }
+    }
+    if (entry.buffer.length >= perPage) {
+      entry.pages.push(entry.buffer.splice(0, perPage));
+    } else if (!entry.hasMoreRaw) {
+      if (entry.buffer.length) entry.pages.push(entry.buffer.splice(0, entry.buffer.length));
+      entry.stopped = true;
+    } else if (entry.buffer.length > 0) {
+      // Safety cap reached: expose what we found as this page so the next page never skips cards.
+      entry.pages.push(entry.buffer.splice(0, entry.buffer.length));
+    } else {
+      // Safety cap reached with zero SFW cards; stop instead of scanning the whole archive.
+      entry.stopped = true;
+    }
+  }
+
+  const nodes = entry.pages[targetPage - 1] ?? [];
+  const hasNext = entry.pages.length > targetPage || (!entry.stopped && (entry.hasMoreRaw || entry.buffer.length > 0));
+  return { nodes, hasNext };
+}
+
+/** One page of Janitor AI characters from the DataCat open archive. */
+export async function janitorSearchPage(q: JanitorQuery, f: FetchFn): Promise<JanitorPage> {
+  const tagIds = resolveJanitorTagIds(q.tags);
+  const targetPage = Math.max(1, q.page);
+  if (!q.nsfw) return janitorSfwPage(q, tagIds, targetPage, f);
+
+  const perPage = Math.max(1, q.perPage);
+  const batch = await fetchJanitorBatch(q, tagIds, (targetPage - 1) * perPage, Math.min(perPage, RAW_BATCH_SIZE), f);
+  return { nodes: batch.nodes.slice(0, perPage), hasNext: batch.hasMore };
 }
 
 function firstText(...values: unknown[]): string {

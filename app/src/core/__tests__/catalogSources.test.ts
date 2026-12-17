@@ -1,9 +1,12 @@
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { searchCatalogPage } from '../catalog';
+import { clearJanitorCache } from '../janitor';
 
 const identify = { ok: true, status: 200, json: async () => ({ success: true, sessionToken: 'tok' }) };
 const query = { source: 'all' as const, kind: 'characters' as const, search: '', tags: '', sort: 'popular' as const, page: 1, perPage: 24, nsfw: false };
+
+beforeEach(() => clearJanitorCache());
 
 test('combined catalog merges Chub and Janitor AI pages and reports pagination', async () => {
   let chubParams: URLSearchParams | undefined;
