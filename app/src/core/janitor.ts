@@ -262,6 +262,8 @@ export async function janitorAuthorProjects(authorId: string, f: FetchFn): Promi
   return [...all.values()];
 }
 
+export interface JanitorPage { nodes: JanitorNode[]; hasNext: boolean }
+
 const RAW_BATCH_SIZE = 50; // DataCat caps recent-public at 50 items per request
 const MAX_SFW_BATCHES_PER_PAGE = 20;
 const MAX_SFW_CACHES = 4;
