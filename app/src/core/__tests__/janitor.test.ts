@@ -1,0 +1,125 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { janitorImportCharacter, janitorSearchPage, resolveJanitorTagIds, stripHtml, toJanitorNode } from '../janitor';
+
+const identify = { ok: true, status: 200, json: async () => ({ success: true, sessionToken: 'tok' }) };
+
+test('Janitor tag filter resolves names, slugs and numeric ids', () => {
+  assert.deepEqual(resolveJanitorTagIds('male, Enemies to Lovers, 9, unknown-tag'), [1, 45, 9]);
+  assert.deepEqual(resolveJanitorTagIds(''), []);
+});
+
+test('Janitor archive nodes map public metadata without inventing fields', () => {
+  const node = toJanitorNode({
+    characterId: 'b0aa567e-a60f-4224-b1af-7bcfc72b9dda',
+    name: 'Roan Kade',
+    creatorName: 'SpicySphynx',
+    creatorId: 'creator-1',
+    rawDescription: '<p>Hello <strong>world</strong></p>',
+    avatarDisplayUrl: 'https://media.example/card.webp',
+    isNsfw: true,
+    stats: { chat: 1234, favoritesCount: 55 },
+    totalTokens: 900,
+    tags: [{ id: 1, slug: 'male', name: '👨 Male' }],
+    first_published_at: '2026-01-02T03:04:05Z',
+  })!;
+  assert.equal(node.id, 'b0aa567e-a60f-4224-b1af-7bcfc72b9dda');
+  assert.equal(node.author, 'SpicySphynx');
+  assert.equal(node.authorId, 'creator-1');
+  assert.equal(node.chats, 1234);
+  assert.equal(node.favorites, 55);
+  assert.equal(node.nsfw, true);
+  assert.equal(node.avatar, 'https://media.example/card.webp');
+  assert.deepEqual(node.topics, ['male']);
+  assert.equal(node.tagline, 'Hello world');
+  assert.equal(node.description, '<p>Hello <strong>world</strong></p>');
+  assert.equal(stripHtml('<p>a &amp; b</p><br>c'), 'a & b c');
+  assert.equal(toJanitorNode({ name: 'no id' }), undefined);
+});
+
+test('Janitor search sends search, sort and resolved tag ids and hides NSFW client-side', async () => {
+  let listUrl = '';
+  let listHeaders: any = {};
+  const page = await janitorSearchPage({ search: '  roan ', tags: 'male', sort: 'chat_count', page: 1, perPage: 24, nsfw: false }, async (url, init) => {
+    if (url.includes('/api/liberator/identify')) return identify;
+    listUrl = url;
+    listHeaders = init.headers;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        hasMore: true,
+        characters: [
+          { characterId: 'n1', name: 'NSFW card', isNsfw: true },
+          { characterId: 's1', name: 'SFW card', isNsfw: false, creatorName: 'Writer', stats: { chat: 7, favoritesCount: 2 } },
+        ],
+      }),
+    };
+  });
+  const params = new URL(listUrl).searchParams;
+  assert.equal(params.get('sort'), 'chat_count');
+  assert.equal(params.get('search'), 'roan');
+  assert.equal(params.get('tagIds'), '1');
+  assert.equal(params.get('limit'), '48');
+  assert.equal(params.get('offset'), '0');
+  assert.equal(listHeaders['X-Session-Token'], 'tok');
+  assert.deepEqual(page.nodes.map((node) => node.name), ['SFW card']);
+  assert.equal(page.nodes[0].chats, 7);
+  assert.equal(page.hasNext, true);
+});
+
+test('Janitor import converts archived Character Card V2 fields', async () => {
+  const node = toJanitorNode({ characterId: 'u1', name: 'Roan', creatorName: 'SpicySphynx' })!;
+  const detail = {
+    success: true,
+    character: {
+      character_id: 'u1',
+      name: 'Roan Kade',
+      creator_name: 'SpicySphynx',
+      description: '<p>Public HTML bio</p>',
+      personality: 'PERSONALITY',
+      scenario: 'SCENARIO',
+      first_message: 'FIRST MESSAGE',
+      example_dialogs: 'EXAMPLES',
+      system_prompt: 'SYSTEM',
+      post_history_instructions: 'POST',
+      blurb: 'Short blurb',
+      tags: [{ id: 1, slug: 'male', name: '👨 Male' }],
+      avatarDisplayUrl: 'https://media.example/card.webp',
+      downloads_disabled: false,
+      creator_chat_download_policy: 'allow',
+      chara_card_v2_json: { data: { name: 'Roan', alternate_greetings: ['ALT'], extensions: { foo: 'bar' } } },
+    },
+  };
+  const character = await janitorImportCharacter(node, async (url) => {
+    if (url.includes('/api/liberator/identify')) return identify;
+    assert.ok(url.endsWith('/api/characters/u1'));
+    return { ok: true, status: 200, json: async () => detail };
+  });
+  assert.equal(character.name, 'Roan Kade');
+  assert.equal(character.description, 'PERSONALITY');
+  assert.equal(character.firstMessage, 'FIRST MESSAGE');
+  assert.equal(character.scenario, 'SCENARIO');
+  assert.equal(character.exampleMessages, 'EXAMPLES');
+  assert.equal(character.systemPrompt, 'SYSTEM');
+  assert.equal(character.postHistoryInstructions, 'POST');
+  assert.deepEqual(character.tags, ['male']);
+  assert.deepEqual(character.alternateGreetings, ['ALT']);
+  assert.equal(character.creator, 'SpicySphynx');
+  assert.equal(character.creatorNotes, '<p>Public HTML bio</p>');
+  assert.equal(character.avatar, 'https://media.example/card.webp');
+  assert.equal(character.shortDescription, 'Short blurb');
+  assert.deepEqual(character.extensions, { foo: 'bar' });
+  assert.equal(character.source, 'janitor:u1');
+});
+
+test('Janitor import respects creator download restrictions', async () => {
+  const locked = toJanitorNode({ characterId: 'u2', name: 'Locked', downloads_disabled: true })!;
+  await assert.rejects(janitorImportCharacter(locked, async () => { throw new Error('should not fetch'); }), /запретил/);
+  const node = toJanitorNode({ characterId: 'u3', name: 'Restricted' })!;
+  await assert.rejects(janitorImportCharacter(node, async (url) => {
+    if (url.includes('/api/liberator/identify')) return identify;
+    return { ok: true, status: 200, json: async () => ({ success: true, character: { name: 'Restricted', creator_chat_download_policy: 'redirect' } }) };
+  }), /ограничил/);
+});

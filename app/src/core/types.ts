@@ -262,6 +262,7 @@ export interface AppSettings {
   summarizeEvery: number; // messages, 0 = off
   autoTrim: boolean;
   chubNsfw: boolean;
+  catalogSource?: 'all' | 'chub' | 'janitor'; // selected catalog source (default "all")
   opencodeUsageUrl: string;
   promptCache: boolean;
   regexSeeded?: boolean;
