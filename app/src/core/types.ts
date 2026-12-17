@@ -118,7 +118,7 @@ export interface SamplingParams {
   stop: string[];
 }
 
-export type ReasoningLevel = 'auto' | 'off' | 'min' | 'low' | 'medium' | 'high' | 'max';
+export type ReasoningLevel = 'auto' | 'off' | 'min' | 'low' | 'medium' | 'high';
 
 export interface ProviderConfig {
   id: ID;

@@ -459,50 +459,35 @@ test('thinking budget: request bodies per API and fallback when refused', async 
   assert.deepEqual(bodies.map((b) => b.reasoning_effort), ['none', 'low', undefined]);
 });
 
-test('GLM-5.3 reasoning maps to provider low/high/max and reserves output tokens', async () => {
+test('GLM-5.3 maps high reasoning to provider max without changing max_tokens', async () => {
   const P = await import('../providers');
   const base = (kind: any, reasoning: any) => ({ ...P.newProvider(kind), reasoning });
   const req: any = { messages: [{ role: 'user', content: 'hi' }], params: { ...P.newProvider('openai').params, maxTokens: 1000 }, model: 'glm-5.3', stream: false, kind: 'chat' };
 
-  const mx: any = P.buildOpenAIBody(base('opencode-go', 'max'), req);
-  assert.equal(mx.reasoning_effort, 'max');
-  assert.equal(mx.max_tokens, 1000 + P.THINK_BUDGET.max);
-  assert.equal(mx.thinking, undefined);
-
-  // Highest existing level ("high") is the deepest level for GLM-5.3, not its middle "high".
+  // The app's highest choice ("high") is GLM's deepest level, not its middle "high".
   const hi: any = P.buildOpenAIBody(base('opencode-go', 'high'), req);
   assert.equal(hi.reasoning_effort, 'max');
-  assert.equal(hi.max_tokens, 1000 + P.THINK_BUDGET.max);
+  assert.equal(hi.max_tokens, 1000);
+  assert.equal(hi.thinking, undefined);
 
   const med: any = P.buildOpenAIBody(base('custom', 'medium'), req);
   assert.equal(med.reasoning_effort, 'high');
-  assert.equal(med.max_tokens, 1000 + P.THINK_BUDGET.high);
+  assert.equal(med.max_tokens, 1000);
 
   // GLM-5.3 cannot be switched off without a provider error — use its shortest mode instead.
   const off: any = P.buildOpenAIBody(base('deepseek', 'off'), req);
   assert.equal(off.reasoning_effort, 'low');
   assert.equal(off.thinking, undefined);
-  assert.equal(off.max_tokens, 1000 + P.THINK_BUDGET.low);
+  assert.equal(off.max_tokens, 1000);
 
-  const or: any = P.buildOpenAIBody(base('openrouter', 'max'), { ...req, model: 'z-ai/glm-5.3' });
+  const or: any = P.buildOpenAIBody(base('openrouter', 'high'), { ...req, model: 'z-ai/glm-5.3' });
   assert.deepEqual(or.reasoning, { effort: 'max' });
-  assert.equal(or.max_tokens, 1000 + P.THINK_BUDGET.max);
+  assert.equal(or.max_tokens, 1000);
 
-  // Generic OpenAI-compatible max level also gets the reasoning headroom.
-  const gm: any = P.buildOpenAIBody(base('openai', 'max'), { ...req, model: 'm' });
-  assert.equal(gm.reasoning_effort, 'max');
-  assert.equal(gm.max_tokens, 1000 + P.THINK_BUDGET.max);
-  // A server that rejects the larger max_tokens is retried without the extra headroom.
-  const bodies: any[] = [];
-  const f: any = async (_u: string, init: any) => {
-    bodies.push(JSON.parse(init.body));
-    if (bodies.length === 1) return { ok: false, status: 400, headers: new Map(), text: async () => JSON.stringify({ error: { message: 'max_tokens is too large' } }) };
-    return { ok: true, status: 200, headers: new Map(), json: async () => ({ choices: [{ message: { content: 'OK' } }] }) };
-  };
-  assert.equal((await P.runChat(base('openai', 'max'), 'k', { ...req, model: 'm' }, f)).text, 'OK');
-  assert.equal(bodies[0].max_tokens, 1000 + P.THINK_BUDGET.max);
-  assert.equal(bodies[1].max_tokens, 1000);
-  assert.equal(bodies[1].reasoning_effort, 'max');
+  // Other OpenAI-compatible models keep their usual mapping and max_tokens.
+  const gm: any = P.buildOpenAIBody(base('openai', 'high'), { ...req, model: 'm' });
+  assert.equal(gm.reasoning_effort, 'high');
+  assert.equal(gm.max_tokens, 1000);
 });
 
 test('formatThinking respects hidden reasoning during streaming', async () => {
