@@ -1,3 +1,4 @@
+import { colorPreference, stripColorMarkup } from '../../src/core/colorPolicy';
 import { blitzDisplay, readBlitz } from '../../src/core/blitz';
 import { BlitzPanel } from '../../src/ui/BlitzPanel';
 import { ChatCommandMenu, ContextCommandNotice } from '../../src/ui/ChatCommands';
@@ -96,11 +97,13 @@ export default function ChatScreen() {
     if (!ready || !chat) return;
     const gen = generating;
     const last = chat.messages[chat.messages.length - 1];
+    const hideColors = colorPreference(chat.messages) === 'off';
     const payload = chat.messages.filter((m) => !m.hidden).map((m) => {
       const raw = m.swipes[m.swipeIndex]?.text ?? '';
       const streaming = gen && m.id === last.id;
       const fileDisplay = streaming && s.fileTools ? fileToolStreamingText(raw) : raw;
-      const displayRaw = m.role === 'assistant' ? blitzDisplay(fileDisplay) : fileDisplay;
+      const sceneDisplay = m.role === 'assistant' ? blitzDisplay(fileDisplay) : fileDisplay;
+      const displayRaw = hideColors && m.role === 'assistant' ? stripColorMarkup(sceneDisplay) : sceneDisplay;
       const disp = applyRegex(m.role === 'assistant' ? formatThinking(displayRaw, s.showThinking, streaming) : displayRaw, regex, 'display', m.role === 'user');
       const key = `${s.allowHtml ? 1 : 0}|${disp}`;
       let html = htmlCache.get(key);

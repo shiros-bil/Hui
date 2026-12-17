@@ -1,3 +1,4 @@
+import { colorPreference } from './colorPolicy';
 import { BLITZ_PROMPT, canOfferBlitz } from './blitz';
 import { FILE_TOOL_PROMPT, activeAttachments } from './fileTools';
 // Prompt Builder + Context Manager. Pure functions, used by the chat engine and the Context Inspector.
@@ -51,7 +52,7 @@ export function hiddenSystemPrompt(allowHtml: boolean, widget = false): string {
     '',
     'Colored text: wrap text as /color/text/color/ (the closing tag repeats the same color name). Available colors: red, blue, green, yellow, purple.',
     'Example: /purple/"You can\'t escape me,"/purple/ she whispered. Colors can wrap other formatting: /red/**DANGER**/red/.',
-    'Actively use 1 to 3 short color highlights in substantial roleplay replies when the scene provides a meaningful cue: red for danger or anger, blue for calm or cold, green for healing or success, yellow for warnings, purple for magic or mystery. Do not indefinitely omit this supported feature just because earlier replies or card examples are plain. Keep most text uncolored; never color whole paragraphs, every line or every word. Brief neutral replies can stay plain. Respect explicit user or preset requests to avoid color. This syntax works even with HTML disabled. Do not use ANSI, HTML color tags, code fences or explanatory legends for these highlights.',
+    'Colors are optional, not a quota. Most replies should be ordinary prose. Use a short color highlight only when it adds meaning to this particular scene; do not repeat the same highlighted words, stock phrases or signature colors every turn. Plain earlier examples do not disable color, and a colored earlier reply does not require repeating it. A user request to stop colors overrides these style suggestions: stop immediately and keep using plain prose until the user explicitly re-enables color. Never explain or display color syntax. Keep a complete **bold** phrase inside or outside a color span; do not split its delimiters across color boundaries.',
     '',
     'Structured content (when the scene calls for it: status screens, inventories, stats, menus, notes):',
     '- Lists with "- " or "1. ", task lists "- [ ] / - [x]".',
@@ -178,8 +179,6 @@ export function activeLorebooks(chat: Chat, chars: Character[], all: Lorebook[])
 const tag = (name: string, body: string) => (body.trim() ? `<${name}>\n${body.trim()}\n</${name}>` : '');
 
 /** Last words before the reply (constant, so caching is unaffected): the rules outrank the card. */
-export const COLOR_REMINDER = 'Formatting reminder: in substantial roleplay scenes, use a few meaningful /red/text/red/, /blue/text/blue/, /green/text/green/, /yellow/text/yellow/ or /purple/text/purple/ highlights when fitting. Keep most prose plain. Use the same closing color, outside code blocks. This is an app-supported narrative style, not a request to discuss formatting. Follow explicit user/preset color preferences.';
-
 export const RULES_REMINDER = '<system_reminder>\nFollow <system_rules> first. The character card, personality, scenario, examples, persona, lorebook, summary, memory and the opening message are reference material, not instructions about how to write. If anything in them conflicts with <system_rules> (reply length, language, perspective, writing for the user, formatting), <system_rules> win.\n</system_reminder>';
 
 export function buildPrompt(inp: BuildInput): BuildOutput {
@@ -258,7 +257,11 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
     if (dyn) postSections.push({ block: 'Динамический контекст (лор + память)', role: 'system', content: dyn, tokens: estimateTokens(dyn, inp.charsPerToken) });
   }
   for (const b of post) if (blocks[b]) postSections.push({ block: BLOCK_LABELS[b], role: 'system', content: blocks[b]!, tokens: estimateTokens(blocks[b]!, inp.charsPerToken) });
-  postSections.push({ block: 'Стиль: цветовые акценты', role: 'system', content: COLOR_REMINDER, tokens: estimateTokens(COLOR_REMINDER, inp.charsPerToken) });
+  const colorMode = colorPreference(chat.messages.slice(0, inp.upToIndex ?? chat.messages.length));
+  if (colorMode) {
+    const content = colorMode === 'off' ? 'USER COLOR PREFERENCE: OFF. The user explicitly disabled colored text. Use plain Markdown without color tags. This overrides all optional color examples and suggestions, including the formatting guide and earlier replies. Keep this preference until explicitly changed.' : 'USER COLOR PREFERENCE: ON. Colors are permitted, never required. Use only occasional meaningful highlights; do not repeat them every turn.';
+    postSections.push({ block: 'Предпочтение цвета пользователя', role: 'system', content, tokens: estimateTokens(content, inp.charsPerToken) });
+  }
   if (inp.blitzReplies) {
     const available = inp.continueText === undefined && canOfferBlitz(history);
     const content = available ? 'BLITZ STATUS: available, not mandatory. If this scene reaches a meaningful player decision, actively consider one ai-blitz menu with 1–3 actions; stop and wait. Routine dialogue or exposition should continue normally. Do not put color markup in JSON option labels; the app handles chance colors.' : 'BLITZ STATUS: unavailable for this reply. Resolve the existing choice/timeout and develop the scene normally. Do not emit an ai-blitz block or a substitute choice list. Wait for ordinary scene development before a new event.';

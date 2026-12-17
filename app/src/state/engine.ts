@@ -1,3 +1,4 @@
+import { colorPreference, stripColorMarkup } from '../core/colorPolicy';
 import { blitzDisplay, canOfferBlitz, chooseBlitz, expireBlitz, readBlitz } from '../core/blitz';
 import { clearedContext, compactedContext, compactMessageIds, contextVersion, summaryChunks } from '../core/chatCommands';
 import { activeAttachments, applyFileTools, fileToolSources } from '../core/fileTools';
@@ -250,6 +251,7 @@ async function generateReply(chatId: string, mode: Mode, ctl: AbortController, o
       toolErrors = result.errors;
       if (!text.trim() && toolAttachments.length) text = 'Файлы готовы.';
     }
+    if (colorPreference(chat.messages.slice(0, idx)) === 'off') text = stripColorMarkup(text);
     // Regex scripts work on the visible answer only, so they can't cut into a <think> block.
     const tm = text.match(/^(\s*<(think|thinking|reasoning)>[\s\S]*?<\/\2>\s*)([\s\S]*)$/i);
     const clean = (v: string) => { const r = applyRegex(v, s.regex, 'ai', false); return s.settings.noDashes ? stripDashes(r) : r; };

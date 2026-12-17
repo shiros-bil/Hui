@@ -40,15 +40,14 @@ const ext = {
     },
     renderer(tok: any) { return `<span class="spoiler">${escapeHtml(tok.text)}</span>`; },
   }, {
-    // Colored text: /blue/text/blue/ — the closing tag must repeat the color, so normal slashes are safe.
+    // Boundary tokens let Markdown parse emphasis before colors are applied to text nodes.
     name: 'color', level: 'inline',
-    start(src: string) { const m = /\/(red|blue|green|yellow|purple)\//i.exec(src); return m ? m.index : -1; },
-    tokenizer(this: any, src: string) {
-      const m = /^\/(red|blue|green|yellow|purple)\/([\s\S]+?)\/\1\//i.exec(src);
-      if (!m || /\n\s*\n/.test(m[2])) return undefined;
-      return { type: 'color', raw: m[0], color: m[1].toLowerCase(), tokens: this.lexer.inlineTokens(m[2]) };
+    start(src: string) { const m = /\\?\/[ \t]*(red|blue|green|yellow|purple)[ \t]*\\?\//i.exec(src); return m ? m.index : -1; },
+    tokenizer(src: string) {
+      const m = /^\\?\/[ \t]*(red|blue|green|yellow|purple)[ \t]*\\?\//i.exec(src);
+      return m ? { type: 'color', raw: m[0], color: m[1].toLowerCase() } : undefined;
     },
-    renderer(this: any, tok: any) { return `<span class="clr clr-${tok.color}">${this.parser.parseInline(tok.tokens)}</span>`; },
+    renderer(tok: any) { return `<!--airp-color:${tok.color}-->`; },
   }, {
     name: 'math', level: 'inline',
     start(src: string) { return src.indexOf('$'); },
@@ -129,13 +128,35 @@ export function renderFrameHtml(src: string, scripts: boolean): string {
 }
 
 /** Markdown → HTML WITHOUT sanitizing. Only for the sandboxed author frame (scripts there cannot reach the app). */
+/** Wrap text nodes rather than whole Markdown fragments, so spans never cross strong/p/block boundaries. */
+function decorateColors(html: string): string {
+  const remaining: Record<string, number> = {};
+  for (const match of html.matchAll(/<!--airp-color:(red|blue|green|yellow|purple)-->/g)) remaining[match[1]] = (remaining[match[1]] ?? 0) + 1;
+  let color: string | null = null;
+  let literalDepth = 0;
+  return html.replace(/<!--airp-color:(red|blue|green|yellow|purple)-->|<!--[\s\S]*?-->|<[^>]*>|[^<]+|</g, (part, boundary: string | undefined) => {
+    if (boundary) {
+      remaining[boundary]--;
+      if (color === boundary) color = null;
+      else if (remaining[boundary] > 0) color = boundary;
+      return '';
+    }
+    if (part.startsWith('<')) {
+      if (/^<(code|pre|script|style)\b/i.test(part)) literalDepth++;
+      else if (/^<\/(code|pre|script|style)\s*>/i.test(part)) literalDepth = Math.max(0, literalDepth - 1);
+      return part;
+    }
+    return color && !literalDepth && part.trim() ? `<span class="clr clr-${color}">${part}</span>` : part;
+  });
+}
+
 export function renderMarkdownRaw(src: string): string {
-  return marked.parse(src, { async: false }) as string;
+  return decorateColors(marked.parse(src, { async: false }) as string);
 }
 
 export function renderMarkdown(src: string, allowHtml = true): string {
   const html = (allowHtml ? marked : markedNoHtml).parse(src, { async: false }) as string;
-  return sanitizeHtml(html)
+  return sanitizeHtml(decorateColors(html))
     .replace(/<blockquote>\s*<p>✓ Выбрано: ([\s\S]*?)<\/p>\s*<\/blockquote>/g, (_all, action: string) => `<div class="blitz-result"><span class="blitz-result-icon" aria-hidden="true">✓</span><div class="blitz-result-body"><span class="blitz-result-label">ВЫБРАНО</span><div class="blitz-result-action">${action}</div></div></div>`)
     .replace(/<blockquote>\s*<p>⏱ Не успел среагировать<\/p>\s*<\/blockquote>/g, '<div class="blitz-result blitz-expired"><span class="blitz-result-icon" aria-hidden="true">⌛</span><div class="blitz-result-body"><span class="blitz-result-label">ВРЕМЯ ВЫШЛО</span><div class="blitz-result-action">Не успел среагировать</div></div></div>');
 }

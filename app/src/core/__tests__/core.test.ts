@@ -345,7 +345,7 @@ test('attachments: text inline, photos as image parts per format', async () => {
 
 test('colored text markup', async () => {
   const { renderMarkdown } = await import('../markdown');
-  assert.equal(renderMarkdown('/blue/hi **there**/blue/').trim(), '<p><span class="clr clr-blue">hi <strong>there</strong></span></p>');
+  assert.equal(renderMarkdown('/blue/hi **there**/blue/').trim(), '<p><span class="clr clr-blue">hi </span><strong><span class="clr clr-blue">there</span></strong></p>');
   assert.ok(!renderMarkdown('and/or red/blue/green').includes('clr'));
   assert.ok(!renderMarkdown('/red/text/blue/').includes('clr'));
   assert.ok(renderMarkdown('/PURPLE/x/purple/', false).includes('clr-purple'));
@@ -501,11 +501,33 @@ test('color rules reach the leading system and the reply reminder; blitz availab
   const ch = blankCharacter({ id: 'a', name: 'Alice' });
   const build = (chat: Chat, enabled = true, continueText?: string) => buildPrompt({ chat, characters: [ch], speaker: ch, userName: 'U', preset: defaultPreset(), lorebooks: [], regex: [], maxContext: 16000, maxResponse: 1000, charsPerToken: 4, blitzReplies: enabled, continueText });
   const ready = build(chatWith([['user', 'A threat appears']]));
-  assert.ok(ready.messages[0].content.includes('Actively use 1 to 3 short color highlights'));
-  assert.ok(ready.sections.some(s => s.block === 'Стиль: цветовые акценты' && s.content.includes('/red/text/red/')));
+  assert.ok(ready.messages[0].content.includes('Colors are optional, not a quota'));
+  assert.ok(!ready.sections.some(s => s.block === 'Стиль: цветовые акценты'));
   assert.ok(ready.sections.some(s => s.content.includes('BLITZ STATUS: available')));
   const cooldown = build(chatWith([['assistant', '> ✓ Выбрано: Dodge'], ['user', 'Continue']]));
   assert.ok(cooldown.sections.some(s => s.content.includes('BLITZ STATUS: unavailable')));
   assert.ok(build(chatWith([]), true, 'Scene').sections.some(s => s.content.includes('BLITZ STATUS: unavailable')));
   assert.ok(!build(chatWith([]), false).sections.some(s => /BLITZ STATUS|RP mechanic: Blitz/.test(s.content)));
+});
+
+test('color boundaries across paragraphs and bold do not expose syntax or break emphasis', () => {
+  for (const allowHtml of [true, false]) {
+    for (const src of ['/blue/hi **/blue/after**', '/blue/hi\n\nthere/blue/ **after**', '/red/text/blue/ **after**', '/BLUE/hi/blue/ **after**']) {
+      const html = renderMarkdown(src, allowHtml);
+      assert.ok(!html.includes('/blue/') && !html.includes('/red/') && !html.includes('**'), html);
+      assert.ok(html.includes('<strong>after</strong>'), html);
+    }
+    assert.ok(renderMarkdown('/blue/unclosed', allowHtml).includes('unclosed'));
+    assert.ok(!renderMarkdown('/blue/unclosed', allowHtml).includes('/blue/'));
+    assert.ok(renderMarkdown('`/blue/literal/blue/`', allowHtml).includes('<code>/blue/literal/blue/</code>'));
+    assert.ok(renderMarkdown('https://example.com/blue/path', allowHtml).includes('href="https://example.com/blue/path"'));
+  }
+});
+
+test('escaped GLM-style color boundaries render instead of leaking raw delimiters', () => {
+  const src = String.raw`\/blue\/hello\/blue\/ **after**`;
+  const html = renderMarkdown(src);
+  assert.ok(html.includes('clr-blue'), html);
+  assert.ok(html.includes('<strong>after</strong>'), html);
+  assert.ok(!html.includes('/blue/'), html);
 });
