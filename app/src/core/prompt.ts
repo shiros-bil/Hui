@@ -125,7 +125,8 @@ export interface BuildInput {
 }
 
 export interface Section { block: string; role: ChatMsg['role']; content: string; tokens: number; imageRefs?: ChatMsg['imageRefs'] }
-export interface BuildOutput { messages: ChatMsg[]; sections: Section[]; activated: ActivatedEntry[]; totalTokens: number; droppedMessages: number }
+export interface ContextOverview { character: number; system: number; persona: number; history: number }
+export interface BuildOutput { overview: ContextOverview; messages: ChatMsg[]; sections: Section[]; activated: ActivatedEntry[]; totalTokens: number; droppedMessages: number }
 
 /** Remove <think>/<thinking>/<reasoning> blocks (also an unclosed trailing one). */
 export function stripThinking(t: string): string {
@@ -313,7 +314,26 @@ export function buildPrompt(inp: BuildInput): BuildOutput {
   // so the Context Inspector never shows it.
   const messages: ChatMsg[] = [{ role: 'system', content: hidden }, ...sections.map((s) => ({ role: s.role, content: s.content, ...(s.imageRefs ? { imageRefs: s.imageRefs } : {}) }))];
   if (inp.characters.length > 1 && inp.continueText === undefined) messages.push({ role: 'system', content: `Write the next reply as ${speaker.name} only.` });
-  return { messages, sections, activated, totalTokens: sections.reduce((s, x) => s + x.tokens, 0) + estimateTokens(hidden, inp.charsPerToken), droppedMessages: dropped };
+  const overview: ContextOverview = { character: 0, system: estimateTokens(hidden, inp.charsPerToken), persona: 0, history: 0 };
+  const characterBlocks = new Set([BLOCK_LABELS.charDescription, BLOCK_LABELS.charPersonality, BLOCK_LABELS.scenario, BLOCK_LABELS.characterInstructions, BLOCK_LABELS.examples]);
+  if (speaker.systemPrompt?.trim()) characterBlocks.add(BLOCK_LABELS.main);
+  if (speaker.postHistoryInstructions?.trim()) characterBlocks.add(BLOCK_LABELS.jailbreak);
+  for (const section of sections) {
+    if (section.block.startsWith('История (') || section.block === 'Продолжение') continue;
+    if (section.block === BLOCK_LABELS.persona) overview.persona += section.tokens;
+    else if (characterBlocks.has(section.block)) overview.character += section.tokens;
+    else overview.system += section.tokens;
+  }
+  // The selected opening greeting belongs to the card; other turns count once in full history,
+  // including turns outside the current model context window.
+  for (const { m, msg } of histMsgs) {
+    const tokens = estimateTokens(msg.content, inp.charsPerToken) + (msg.imageRefs?.length ?? 0) * 800;
+    if (m.id === chat.messages[0]?.id && m.role === 'assistant' && !m.hidden) overview.character += tokens;
+    else overview.history += tokens;
+  }
+  if (inp.continueText !== undefined) overview.history += estimateTokens(inp.continueText, inp.charsPerToken);
+  if (inp.characters.length > 1 && inp.continueText === undefined) overview.system += estimateTokens(`Write the next reply as ${speaker.name} only.`, inp.charsPerToken);
+  return { overview, messages, sections, activated, totalTokens: sections.reduce((s, x) => s + x.tokens, 0) + estimateTokens(hidden, inp.charsPerToken), droppedMessages: dropped };
 }
 
 /** Group RP: choose next speaker — the character mentioned last in the user's message, else round-robin. */
