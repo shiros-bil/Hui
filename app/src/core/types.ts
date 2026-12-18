@@ -135,6 +135,7 @@ export interface ProviderConfig {
   extraHeaders: string; // JSON
   summaryStrength?: 1 | 2 | 3 | 4; // 1 = light (detailed summary) … 4 = maximum (very short)
   summaryModel?: string; // model used to compress history (summaries); empty = the chat's model
+  translateModel?: string; // model used for AI translation; empty = the chat's/provider model
   // API key lives in secure storage under `key:<id>`
 }
 
@@ -266,7 +267,8 @@ export interface AppSettings {
   opencodeUsageUrl: string;
   promptCache: boolean;
   regexSeeded?: boolean;
-  autoTranslate: boolean; // Google Translate of imported cards / Chub catalog into the phone language
+  autoTranslate: boolean; // Google Translate of imported cards / catalog / messages into the phone language
+  aiTranslate: boolean; // AI translation via the active/provider translation model (mutually exclusive with autoTranslate)
   showThinking: boolean; // show model reasoning (<think>) collapsed in chat
   confirmDelete: boolean; // ask before deleting characters / chats
   noDashes: boolean; // remove — / – used as punctuation from AI replies

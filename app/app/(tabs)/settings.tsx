@@ -8,7 +8,7 @@ import { presetOf } from '../../src/core/providers';
 import { ProviderLogo } from '../../src/ui/ProviderLogo';
 
 const ITEMS: [string, string, string, keyof typeof Ionicons.glyphMap][] = [
-  ['/tools', 'Инструменты', 'Создание и редактирование файлов', 'construct-outline'],
+  ['/tools', 'Доп', 'Файлы, блиц и перевод', 'construct-outline'],
   ['/providers', 'Провайдеры', 'OpenAI, OpenRouter, Claude, Gemini, DeepSeek, Mistral, Groq, Together, SiliconFlow, OpenCode Go, свои', 'key-outline'],
   ['/prompts', 'System Prompt', "Пресеты, Jailbreak, Author's Note, порядок блоков", 'document-text-outline'],
   ['/regex', 'Regex Scripts', 'Обработка сообщений регулярками', 'code-slash-outline'],

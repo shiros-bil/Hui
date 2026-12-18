@@ -5,7 +5,8 @@ import { router } from 'expo-router';
 import { useStore } from '../../src/state/store';
 import { appFetch } from '../../src/state/engine';
 import { autoTranslateCharacter } from '../../src/state/autoTranslate';
-import { deviceLang, translateCached } from '../../src/core/translate';
+import { translationMode } from '../../src/state/translation';
+import { deviceLang, translateMany } from '../../src/core/translate';
 import { chubAuthorProjects, chubProfile, fetchAsDataUri, type ChubProfile } from '../../src/core/chub';
 import { JANITOR_PROFILE_URL, janitorAuthorProjects, janitorProfile, type JanitorProfile } from '../../src/core/janitor';
 import { catalogImportCharacter, catalogImportLorebook, chubToCatalogItem, janitorToCatalogItem, searchCatalogPage, type CatalogItem, type CatalogKind, type CatalogSingleSource, type CatalogSort, type CatalogSource } from '../../src/core/catalog';
@@ -148,18 +149,30 @@ export default function Chub({ authorUsername, janitorAuthorId }: { authorUserna
   const [importing, setImporting] = useState(false);
   const [showTags, setShowTags] = useState(false);
   const [tr, setTr] = useState<Record<string, string>>({});
-  const t = (x: string) => (s.autoTranslate ? tr[x] ?? x : x);
-  // Silently translate catalog names/taglines (and the opened card's description) to Russian.
+  const mode = translationMode(s);
+  const trMode = useRef(mode);
+  const t = (x: string) => (mode !== 'off' ? tr[x] ?? x : x);
+  // Silently translate catalog names/taglines (and the opened card's description) into the phone language.
   useEffect(() => {
-    if (!s.autoTranslate) return;
+    if (mode === 'off') return;
     const lang = deviceLang();
     let alive = true;
+    const switched = trMode.current !== mode;
+    trMode.current = mode;
+    const current = switched ? {} : tr;
     const texts = new Set<string>();
     for (const n of items) { if (n.name) texts.add(n.name); if (n.tagline) texts.add(n.tagline); }
     if (open?.description) texts.add(open.description);
-    for (const x of texts) if (!(x in tr)) translateCached(x, appFetch, lang).then((v) => { if (alive && v !== x) setTr((p) => ({ ...p, [x]: v })); });
+    const missing = [...texts].filter((x) => !(x in current));
+    if (!missing.length) { if (switched) setTr({}); return; }
+    translateMany(missing, appFetch, lang).then((out) => {
+      if (!alive) return;
+      const add: Record<string, string> = {};
+      missing.forEach((x, i) => { if (out[i] && out[i] !== x) add[x] = out[i]; });
+      setTr((p) => ({ ...(switched ? {} : p), ...add }));
+    }).catch(() => {});
     return () => { alive = false; };
-  }, [items, open, s.autoTranslate]); // eslint-disable-line
+  }, [items, open, mode]); // eslint-disable-line
 
   const reqId = useRef(0);
   const authorProjects = useRef(new Map<string, CatalogItem[]>());

@@ -2,13 +2,15 @@ import React, { useEffect, useRef } from 'react';
 import { Stack } from 'expo-router';
 import { Animated, Pressable, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, Row, Screen, T, useTheme } from '../src/ui/kit';
+import { Card, Row, Screen, T, Toggle, useTheme } from '../src/ui/kit';
 import { useStore } from '../src/state/store';
 
 export default function Tools() {
   const { c } = useTheme();
   const blitz = useStore(s => !!s.settings.blitzReplies);
   const enabled = useStore(s => !!s.settings.fileTools);
+  const google = useStore(s => !!s.settings.autoTranslate);
+  const ai = useStore(s => !!s.settings.aiTranslate);
   const progress = useRef(new Animated.Value(enabled ? 1 : 0)).current;
   useEffect(() => {
     const animation = Animated.spring(progress, { toValue: enabled ? 1 : 0, useNativeDriver: true, damping: 18, stiffness: 220, mass: 0.7 });
@@ -16,8 +18,8 @@ export default function Tools() {
     return () => animation.stop();
   }, [enabled, progress]);
   return <Screen>
-    <Stack.Screen options={{ title: 'Инструменты' }} />
-    <T size={12} color={c.sub} style={{ marginVertical: 12 }}>ИНСТРУМЕНТЫ</T>
+    <Stack.Screen options={{ title: 'Доп' }} />
+    <T size={12} color={c.sub} style={{ marginVertical: 12 }}>ДОП</T>
     <Card>
       <Row style={{ gap: 12 }}>
         <View style={{ flex: 1, gap: 5 }}>
@@ -31,8 +33,8 @@ export default function Tools() {
         </Pressable>
       </Row>
       <T size={13} color={c.sub} style={{ marginTop: 12 }}>ИИ может прикреплять файлы к ответам и редактировать их. Сохранение и отправка — в меню сообщения.</T>
-
     </Card>
+
     <T size={12} color={c.sub} style={{ marginVertical: 12 }}>РП МЕХАНИКИ</T>
     <Card>
       <Row style={{ gap: 12 }}>
@@ -42,6 +44,24 @@ export default function Tools() {
         </Pressable>
       </Row>
       <T size={13} color={c.sub} style={{ marginTop: 12 }}>ИИ сам предложит до трёх действий, когда это уместно. Можно написать свой вариант. Выбор и последствия останутся в сообщении сцены.</T>
+    </Card>
+
+    <T size={12} color={c.sub} style={{ marginVertical: 12 }}>ПЕРЕВОД</T>
+    <Card>
+      <Toggle
+        label="Перевод через Google"
+        hint="Переводит карточки, каталог и сообщения через Google"
+        value={google}
+        onChange={(v) => useStore.getState().setSettings(v ? { autoTranslate: true, aiTranslate: false } : { autoTranslate: false })}
+      />
+      <View style={{ height: 1, backgroundColor: c.border, marginVertical: 4 }} />
+      <Toggle
+        label="Перевод через ИИ"
+        hint="ИИ переводит только начальные приветствия персонажа; остальное — через Google"
+        value={ai}
+        onChange={(v) => useStore.getState().setSettings(v ? { aiTranslate: true, autoTranslate: false } : { aiTranslate: false })}
+      />
+      <T size={12} color={c.dim} style={{ marginTop: 8 }}>Одновременно может быть включён только один способ: при включении другого предыдущий выключается автоматически. Модель для ИИ-перевода выбирается в настройках провайдера.</T>
     </Card>
   </Screen>;
 }

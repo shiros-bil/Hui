@@ -3,7 +3,6 @@ import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useStore } from '../src/state/store';
-import { deviceLang } from '../src/core/translate';
 import { DARK, Group, H, LIGHT, NumField, Screen, T, Toggle, useTheme } from '../src/ui/kit';
 
 /** Live mini-chat that follows every setting on this screen. */
@@ -104,7 +103,6 @@ export default function Appearance() {
 
       <H>Поведение</H>
       <Group>
-        <Toggle label="Автоперевод через Google" hint={`Карточки и каталог Chub переводятся на язык телефона (${deviceLang().toUpperCase()})`} value={s.autoTranslate} onChange={(v) => set({ autoTranslate: v })} />
         <Toggle label="Спрашивать перед удалением" value={s.confirmDelete} onChange={(v) => set({ confirmDelete: v })} />
       </Group>
 
