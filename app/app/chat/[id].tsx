@@ -44,15 +44,15 @@ import { ActionSheet } from '../../src/ui/ActionSheet';
 // Typings of react-native-webview lag behind React 19 types; runtime API is unchanged.
 const WV = WebView as unknown as React.ComponentType<any>;
 const NONCE = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
-const THINKING_OPTIONS: { value: ReasoningLevel | 'auto'; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { value: 'auto', label: 'Авто (по умолчанию)', icon: 'sparkles-outline' },
-  { value: 'off', label: 'Выключено', icon: 'close-circle-outline' },
-  { value: 'min', label: 'Минимальное', icon: 'remove-circle-outline' },
-  { value: 'low', label: 'Низкое', icon: 'arrow-down-circle-outline' },
-  { value: 'medium', label: 'Среднее', icon: 'add-circle-outline' },
-  { value: 'high', label: 'Высокое', icon: 'flash-outline' },
+const THINKING_OPTIONS: { value: ReasoningLevel | 'auto'; label: string; desc: string }[] = [
+  { value: 'auto', label: 'Авто', desc: 'Как решит модель или провайдер' },
+  { value: 'off', label: 'Выключено', desc: 'Без размышлений — быстрее' },
+  { value: 'min', label: 'Минимальное', desc: 'Короткая проверка перед ответом' },
+  { value: 'low', label: 'Низкое', desc: 'Немного размышлений' },
+  { value: 'medium', label: 'Среднее', desc: 'Баланс скорости и глубины' },
+  { value: 'high', label: 'Высокое', desc: 'Максимально глубокие размышления' },
 ];
-const THINKING_SHORT: Record<ReasoningLevel | 'auto', string> = { auto: 'Авто', off: 'Выкл', min: 'Мин', low: 'Низ', medium: 'Сред', high: 'Выс' };
+const THINKING_LABELS: Record<ReasoningLevel | 'auto', string> = { auto: 'Авто', off: 'Выключено', min: 'Минимальное', low: 'Низкое', medium: 'Среднее', high: 'Высокое' };
 const htmlCache = new Map<string, string>();
 
 export default function ChatScreen() {
@@ -387,6 +387,15 @@ export default function ChatScreen() {
             ))}
           </ScrollView>
         )}
+        {(inputFocused || thinkingMenu || chat.reasoning !== undefined) && (
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
+            <Pressable onPress={() => setThinkingMenu(true)} accessibilityRole="button" accessibilityLabel={`Мышление: ${THINKING_LABELS[chat.reasoning ?? 'auto']}`} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 5, height: 32, paddingHorizontal: 11, borderRadius: 16, backgroundColor: chat.reasoning ? c.accent + '1A' : c.card, borderWidth: 1, borderColor: chat.reasoning ? c.accent + '88' : c.border, opacity: pressed ? 0.7 : 1 })}>
+              <T size={12} color={chat.reasoning ? c.accent : c.sub}>Мышление</T>
+              <T size={12} bold color={chat.reasoning ? c.accent : c.text}>{THINKING_LABELS[chat.reasoning ?? 'auto']}</T>
+              <T size={12} color={chat.reasoning ? c.accent : c.sub}>▾</T>
+            </Pressable>
+          </View>
+        )}
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 24, paddingLeft: 4, paddingRight: 5, paddingVertical: 5, gap: 4 }}>
           {chat.characterIds.length > 1 && <IconBtn icon="people-outline" size={20} color={c.sub} disabled={busy} onPress={() => {
             const ps = chatParticipants(chat);
@@ -404,12 +413,6 @@ export default function ChatScreen() {
             multiline
             style={{ flex: 1, color: c.text, paddingTop: 9, paddingBottom: 9, maxHeight: 150, fontSize: 15 * s.fontScale }}
           />
-          {(inputFocused || thinkingMenu || chat.reasoning !== undefined) && (
-            <Pressable onPress={() => setThinkingMenu(true)} accessibilityRole="button" accessibilityLabel="Мышление" style={{ flexDirection: 'row', alignItems: 'center', gap: 3, height: 34, paddingHorizontal: 7, borderRadius: 17, backgroundColor: chat.reasoning ? c.accent + '22' : c.card2, borderWidth: 1, borderColor: chat.reasoning ? c.accent : c.border, marginBottom: 2 }}>
-              <Ionicons name="sparkles-outline" size={14} color={chat.reasoning ? c.accent : c.sub} />
-              <T size={10} bold color={chat.reasoning ? c.accent : c.sub}>{THINKING_SHORT[chat.reasoning ?? 'auto']}</T>
-            </Pressable>
-          )}
           {busy && (!!text.trim() || atts.length > 0) && <IconBtn icon="stop-circle-outline" size={22} color={c.sub} onPress={() => stopGeneration(chat.id)} />}
           <SendButton busy={busy && !text.trim() && !atts.length} hasText={!!text.trim() || atts.length > 0} onSend={send} onStop={() => stopGeneration(chat.id)} />
         </View>
@@ -421,9 +424,9 @@ export default function ChatScreen() {
         { icon: 'document-attach-outline', label: 'Файл', onPress: () => addAtts(pickFiles) },
       ]} />
       <ActionSheet visible={thinkingMenu} title="Мышление" onClose={() => setThinkingMenu(false)} actions={THINKING_OPTIONS.map((o) => ({
-        icon: o.icon,
-        label: o.label + ((chat.reasoning ?? 'auto') === o.value ? '  ✓' : ''),
-        color: (chat.reasoning ?? 'auto') === o.value ? c.accent : undefined,
+        label: o.label,
+        sub: o.desc,
+        selected: (chat.reasoning ?? 'auto') === o.value,
         onPress: () => setThinking(o.value),
       }))} />
       <Modal visible={!!M} transparent animationType="fade" onRequestClose={() => setMenu(null)}>

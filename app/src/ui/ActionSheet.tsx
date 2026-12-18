@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { T, useTheme } from './kit';
 
-export interface SheetAction { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; danger?: boolean; color?: string }
+export interface SheetAction { icon?: keyof typeof Ionicons.glyphMap; label: string; sub?: string; selected?: boolean; onPress: () => void; danger?: boolean; color?: string }
 
 /** Bottom sheet with a list of actions (used for the "⋯" menus). */
 export function ActionSheet({ visible, title, actions, onClose }: { visible: boolean; title?: string; actions: SheetAction[]; onClose: () => void }) {
@@ -18,9 +18,13 @@ export function ActionSheet({ visible, title, actions, onClose }: { visible: boo
           {title ? <T bold numberOfLines={1} style={{ paddingHorizontal: 20, paddingVertical: 8 }}>{title}</T> : null}
           <ScrollView>
             {actions.map((a, i) => (
-              <Pressable key={i} onPress={() => { onClose(); setTimeout(a.onPress, 60); }} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 14, backgroundColor: pressed ? c.card2 : 'transparent' })}>
-                <Ionicons name={a.icon} size={20} color={a.color ?? (a.danger ? c.danger : c.text)} />
-                <T color={a.danger ? c.danger : c.text}>{a.label}</T>
+              <Pressable key={i} accessibilityRole="button" accessibilityState={a.selected !== undefined ? { selected: a.selected } : undefined} onPress={() => { onClose(); setTimeout(a.onPress, 60); }} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12, marginHorizontal: 8, backgroundColor: a.selected ? c.accent + '18' : pressed ? c.card2 : 'transparent' })}>
+                {a.icon ? <Ionicons name={a.icon} size={20} color={a.color ?? (a.danger ? c.danger : c.text)} /> : null}
+                <View style={{ flex: 1 }}>
+                  <T bold={!!a.selected} color={a.selected ? c.accent : a.color ?? (a.danger ? c.danger : c.text)}>{a.label}</T>
+                  {a.sub ? <T size={11} color={c.dim} style={{ marginTop: 2 }}>{a.sub}</T> : null}
+                </View>
+                {a.selected ? <T size={17} bold color={c.accent}>✓</T> : null}
               </Pressable>
             ))}
           </ScrollView>
