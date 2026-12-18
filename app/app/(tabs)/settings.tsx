@@ -14,7 +14,6 @@ const ITEMS: [string, string, string, keyof typeof Ionicons.glyphMap][] = [
   ['/regex', 'Regex Scripts', 'Обработка сообщений регулярками', 'code-slash-outline'],
   ['/appearance', 'Внешний вид', 'Тема, предпросмотр, сообщения, картинки, память', 'color-palette-outline'],
   ['/stats', 'Статистика', 'Запросы, токены, ошибки', 'stats-chart-outline'],
-  ['/backup', 'Бэкап', 'Экспорт / импорт всех данных', 'archive-outline'],
 ];
 
 export default function Settings() {
