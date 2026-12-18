@@ -39,6 +39,7 @@ import { pickFiles, pickPhotos, takePhoto } from '../../src/state/attachments';
 import { alert } from '../../src/ui/Dialog';
 import { estimateTokens } from '../../src/core/util';
 import { deviceLang, translateMessage } from '../../src/core/translate';
+import { translationMode, translateManyAI } from '../../src/state/translation';
 import { ActionSheet } from '../../src/ui/ActionSheet';
 
 // Typings of react-native-webview lag behind React 19 types; runtime API is unchanged.
@@ -307,7 +308,12 @@ export default function ChatScreen() {
     const src = sw.original ?? sw.text;
     setTrBusy((p) => ({ ...p, [m.id]: true }));
     try {
-      const out = await translateMessage(src, appFetch, deviceLang());
+      const lang = deviceLang();
+      const firstVisible = chat.messages.find((x) => !x.hidden)?.id;
+      const initialGreeting = m.role === 'assistant' && m.id === firstVisible;
+      const out = translationMode(s) === 'ai' && initialGreeting
+        ? (await translateManyAI([src], appFetch, lang, { chat }))[0] ?? src
+        : await translateMessage(src, appFetch, lang);
       if (out.trim() === sw.text.trim()) alert('Перевод', 'Нечего переводить — текст уже на нужном языке.');
       else updateMessage(chat.id, m.id, (x) => ({ ...x, swipes: x.swipes.map((w, i) => (i === si ? { ...w, text: out, original: w.original ?? w.text } : w)) }));
     } catch (e: any) {

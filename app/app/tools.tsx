@@ -50,14 +50,14 @@ export default function Tools() {
     <Card>
       <Toggle
         label="Перевод через Google"
-        hint="Переводит карточки, каталог и сообщения через Google"
+        hint="Автоперевод карточек, каталога и сообщений через Google"
         value={google}
         onChange={(v) => useStore.getState().setSettings(v ? { autoTranslate: true, aiTranslate: false } : { autoTranslate: false })}
       />
       <View style={{ height: 1, backgroundColor: c.border, marginVertical: 4 }} />
       <Toggle
         label="Перевод через ИИ"
-        hint="ИИ переводит только начальные приветствия персонажа; остальное — через Google"
+        hint="ИИ переводит только стартовое приветствие и только по кнопке перевода в чате; остальное — через Google"
         value={ai}
         onChange={(v) => useStore.getState().setSettings(v ? { aiTranslate: true, autoTranslate: false } : { aiTranslate: false })}
       />
