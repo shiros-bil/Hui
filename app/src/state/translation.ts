@@ -28,17 +28,32 @@ function translationModel(provider: ProviderConfig, chat?: Chat): string {
 
 async function askAI(pieces: string[], target: string, provider: ProviderConfig, model: string, f: FetchFn, session?: string): Promise<string[]> {
   const key = await getKey(provider.id);
-  const system = `You are a precise translation engine. Translate every string in the input JSON array into the language with ISO 639-1 code "${target}". Preserve Markdown formatting, line breaks, HTML tags and attributes, code blocks, inline code, placeholders like [[0]], {{macros}} and special tokens unchanged. Translate only the human-readable text. Return ONLY a JSON array of translated strings in the same order and with the same length as the input array. No explanations, no markdown code fences.`;
+  const single = pieces.length === 1;
+  const rules = `Preserve Markdown formatting, line breaks, HTML tags and attributes, code blocks, inline code, placeholders like [[0]], {{macros}} and special tokens unchanged. Translate only the human-readable text.`;
+  const system = single
+    ? `You are a precise translation engine. Translate the user's text into the language with ISO 639-1 code "${target}". ${rules} Return ONLY the translated text, with no explanations, notes, quotes or markdown code fences.`
+    : `You are a precise translation engine. Translate every string in the input JSON array into the language with ISO 639-1 code "${target}". ${rules} Return ONLY a JSON array of translated strings in the same order and with the same length as the input array. No explanations, no markdown code fences.`;
   const res = await runChat(provider, key, {
     messages: [
       { role: 'system', content: system },
-      { role: 'user', content: JSON.stringify(pieces) },
+      { role: 'user', content: single ? pieces[0] : JSON.stringify(pieces) },
     ],
-    params: { ...provider.params, temperature: 0.2, maxTokens: Math.max(provider.params.maxTokens, 1024) },
+    params: { ...provider.params, temperature: 0.2, maxTokens: Math.max(provider.params.maxTokens, single ? 2048 : 1024) },
     model, stream: false, kind: 'summary', sessionId: session || sessionId(),
     reasoning: 'off',
   }, f);
   let raw = stripThinking(res.text).trim();
+  if (single) {
+    raw = raw.replace(/^```[a-zA-Z0-9_-]*\s*\n?/, '').replace(/\n?```\s*$/, '').trim();
+    if (raw.startsWith('[')) {
+      try {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr) && arr.length === 1 && typeof arr[0] === 'string') raw = arr[0];
+      } catch { /* not a JSON array, use raw */ }
+    }
+    if (!raw) throw new Error('ИИ-перевод вернул пустой ответ');
+    return [raw];
+  }
   raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   let parsed: any = null;
   try { parsed = JSON.parse(raw); } catch {
