@@ -67,7 +67,7 @@ export default function ChatScreen() {
   const [ready, setReady] = useState(false);
   const [text, setText] = useState('');
   const [pendingContext, setPendingContext] = useState<{ command: ContextCommand; chatId: string; version: string; token: number } | null>(null);
-  useEffect(() => { setPendingContext(null); setThinkingMenu(false); setInputFocused(false); }, [id]);
+  useEffect(() => { setPendingContext(null); setThinkingMenu(false); }, [id]);
   useFocusEffect(useCallback(() => () => setPendingContext(null), [id]));
   const [atts, setAtts] = useState<Attachment[]>([]);
   const [attBusy, setAttBusy] = useState(false);
@@ -83,7 +83,6 @@ export default function ChatScreen() {
   const [menu, setMenu] = useState<Message | null>(null);
   const [attMenu, setAttMenu] = useState(false);
   const [thinkingMenu, setThinkingMenu] = useState(false);
-  const [inputFocused, setInputFocused] = useState(false);
   const [edit, setEdit] = useState<{ m: Message; text: string } | null>(null);
   const [, force] = useState(0);
   const rootRef = useRef<any>(null);
@@ -387,15 +386,6 @@ export default function ChatScreen() {
             ))}
           </ScrollView>
         )}
-        {(inputFocused || thinkingMenu || chat.reasoning !== undefined) && (
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 6 }}>
-            <Pressable onPress={() => setThinkingMenu(true)} accessibilityRole="button" accessibilityLabel={`Мышление: ${THINKING_LABELS[chat.reasoning ?? 'auto']}`} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 5, height: 32, paddingHorizontal: 11, borderRadius: 16, backgroundColor: chat.reasoning ? c.accent + '1A' : c.card, borderWidth: 1, borderColor: chat.reasoning ? c.accent + '88' : c.border, opacity: pressed ? 0.7 : 1 })}>
-              <T size={12} color={chat.reasoning ? c.accent : c.sub}>Мышление</T>
-              <T size={12} bold color={chat.reasoning ? c.accent : c.text}>{THINKING_LABELS[chat.reasoning ?? 'auto']}</T>
-              <T size={12} color={chat.reasoning ? c.accent : c.sub}>▾</T>
-            </Pressable>
-          </View>
-        )}
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', backgroundColor: c.card, borderColor: c.border, borderWidth: 1, borderRadius: 24, paddingLeft: 4, paddingRight: 5, paddingVertical: 5, gap: 4 }}>
           {chat.characterIds.length > 1 && <IconBtn icon="people-outline" size={20} color={c.sub} disabled={busy} onPress={() => {
             const ps = chatParticipants(chat);
@@ -405,14 +395,23 @@ export default function ChatScreen() {
           <TextInput
             value={text}
             onChangeText={setText}
-            onFocus={() => setInputFocused(true)}
-            onBlur={() => { setTimeout(() => setInputFocused(false), 150); }}
             placeholder="Сообщение"
             accessibilityLabel="Сообщение"
             placeholderTextColor={c.dim}
             multiline
             style={{ flex: 1, color: c.text, paddingTop: 9, paddingBottom: 9, maxHeight: 150, fontSize: 15 * s.fontScale }}
           />
+          <Pressable
+            onPress={() => setThinkingMenu(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Мышление: ${chat.reasoning ? THINKING_LABELS[chat.reasoning] : 'не выбрано'}`}
+            hitSlop={8}
+            style={({ pressed }) => ({ minHeight: 38, justifyContent: 'center', paddingHorizontal: 6, opacity: pressed ? 0.6 : 1 })}
+          >
+            <T size={12} bold={!!chat.reasoning} color={chat.reasoning ? c.text : c.sub} numberOfLines={1}>
+              {chat.reasoning ? THINKING_LABELS[chat.reasoning] : 'Мышление'}
+            </T>
+          </Pressable>
           {busy && (!!text.trim() || atts.length > 0) && <IconBtn icon="stop-circle-outline" size={22} color={c.sub} onPress={() => stopGeneration(chat.id)} />}
           <SendButton busy={busy && !text.trim() && !atts.length} hasText={!!text.trim() || atts.length > 0} onSend={send} onStop={() => stopGeneration(chat.id)} />
         </View>
