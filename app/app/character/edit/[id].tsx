@@ -8,11 +8,20 @@ import { base64ToBytes } from '../../../src/core/bytes';
 import { newLorebook } from '../../../src/core/lorebook';
 import { uid } from '../../../src/core/util';
 import type { Character } from '../../../src/core/types';
+import { rewriteCharacterWithAI, type CharacterAIField } from '../../../src/state/characterAI';
 import { Avatar, Btn, Card, Field, H, IconBtn, NumField, Row, Screen, T, Toggle, useTheme } from '../../../src/ui/kit';
 import { confirm, pickImageDataUri, shareFile } from '../../../src/ui/files';
 import { SmartImage } from '../../../src/ui/SmartImage';
 import { Ionicons } from '@expo/vector-icons';
 import { alert } from '../../../src/ui/Dialog';
+
+const AI_FIELD_LABELS: Record<CharacterAIField, string> = {
+  name: 'Имя', shortDescription: 'Краткое описание', description: 'Описание', personality: 'Личность',
+  scenario: 'Сценарий', firstMessage: 'Приветствие', alternateGreetings: 'Альтернативные приветствия',
+  exampleMessages: 'Примеры диалогов', speakingStyle: 'Стиль общения', tags: 'Теги', folder: 'Папка',
+  systemPrompt: 'System Prompt', postHistoryInstructions: 'Post-history инструкции', authorNotes: 'Авторские заметки',
+  creatorNotes: 'Creator Notes',
+};
 
 export default function CharacterEdit() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -20,8 +29,15 @@ export default function CharacterEdit() {
   const existing = useStore((s) => s.characters.find((x) => x.id === id));
   const allChats = useStore((s) => s.chats);
   const chats = useMemo(() => allChats.filter((x) => x.characterIds.includes(id!)), [allChats, id]);
+  const provider = useStore((s) => s.providers.find((p) => p.id === s.settings.activeProviderId) ?? s.providers[0]);
+  const aiModel = provider?.model || provider?.models[0] || '';
   const [ch, setCh] = useState<Character>(() => existing ?? blankCharacter());
-  const [tab, setTab] = useState<'main' | 'adv'>('main');
+  const [tab, setTab] = useState<'main' | 'adv' | 'ai'>('main');
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiResult, setAiResult] = useState('');
+  const [aiError, setAiError] = useState('');
+  const [aiUndo, setAiUndo] = useState<Character | null>(null);
   const dirty = useRef(false);
   // Pick up background updates (e.g. auto-translation) unless the user is editing.
   useEffect(() => { if (existing && (existing.id !== ch.id || !dirty.current)) setCh(existing); }, [existing]); // eslint-disable-line
@@ -41,6 +57,35 @@ export default function CharacterEdit() {
       const base = ch.avatar?.startsWith('data:image/png;base64,') ? base64ToBytes(ch.avatar.split(',')[1]) : base64ToBytes(BLANK_PNG_B64);
       shareFile(`${name}.png`, characterToPng(ch, base), 'image/png');
     } else shareFile(`${name}.${fmt}.json`, JSON.stringify(fmt === 'v2' ? characterToCardV2(ch) : characterToCardV3(ch), null, 2), 'application/json');
+  };
+
+  const runAI = async () => {
+    const instruction = aiPrompt.trim();
+    if (!instruction) { alert('Опишите задачу', 'Например: «Переделай персонажа под тёмное фэнтези: сделай её ведьмой, перепиши описание, характер и приветствие».'); return; }
+    if (aiBusy) return;
+    setAiBusy(true); setAiError(''); setAiResult('');
+    const before = latest.current;
+    try {
+      const res = await rewriteCharacterWithAI(before, instruction);
+      const next: Character = { ...latest.current, ...res.patch };
+      setAiUndo(latest.current);
+      setCh(next);
+      dirty.current = true;
+      setAiResult(`ИИ обновил: ${res.fields.map((f) => AI_FIELD_LABELS[f] ?? f).join(', ')}`);
+    } catch (e: any) {
+      setAiError(String(e?.message ?? e));
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const undoAI = () => {
+    if (!aiUndo) return;
+    setCh(aiUndo);
+    dirty.current = true;
+    setAiUndo(null);
+    setAiResult('Изменения ИИ отменены.');
+    setAiError('');
   };
 
   return (
@@ -75,6 +120,7 @@ export default function CharacterEdit() {
       <Row style={{ marginVertical: 8 }}>
         <Btn small kind={tab === 'main' ? 'primary' : 'ghost'} title="Основное" onPress={() => setTab('main')} />
         <Btn small kind={tab === 'adv' ? 'primary' : 'ghost'} title="Расширенное" onPress={() => setTab('adv')} />
+        <Btn small kind={tab === 'ai' ? 'primary' : 'ghost'} title="ИИ" onPress={() => setTab('ai')} />
       </Row>
       {tab === 'main' ? <>
         <Field label="Краткое описание (tagline)" value={ch.shortDescription} onChangeText={(v) => set('shortDescription', v)} />
@@ -93,7 +139,7 @@ export default function CharacterEdit() {
         <Field label="Стиль общения" multiline value={ch.speakingStyle} onChangeText={(v) => set('speakingStyle', v)} />
         <Field label="Теги (через запятую)" value={ch.tags.join(', ')} onChangeText={(v) => set('tags', v.split(',').map((x) => x.trim()).filter(Boolean))} />
         <Field label="Папка / категория" value={ch.folder ?? ''} onChangeText={(v) => set('folder', v || undefined)} />
-      </> : <>
+      </> : tab === 'adv' ? <>
         <Field label="Character Instructions / System Prompt персонажа ({{original}} = основной промпт)" multiline value={ch.systemPrompt} onChangeText={(v) => set('systemPrompt', v)} />
         <Field label="Post-History Instructions персонажа" multiline value={ch.postHistoryInstructions} onChangeText={(v) => set('postHistoryInstructions', v)} />
         <Field label="Авторские заметки (Author's Note по умолчанию для новых чатов)" multiline value={ch.authorNotes} onChangeText={(v) => set('authorNotes', v)} />
@@ -109,6 +155,27 @@ export default function CharacterEdit() {
         <H>Метаданные (extensions JSON)</H>
         <T size={12} color={c.dim} selectable>{JSON.stringify(ch.extensions).slice(0, 800) || '{}'}</T>
         {ch.source && <T size={12} color={c.dim}>Источник: {ch.source}</T>}
+      </> : <>
+        <T size={13} color={c.sub} style={{ lineHeight: 18, marginBottom: 8 }}>
+          Опишите, что нужно сделать с карточкой: создать персонажа с нуля или переписать/дополнить импортированную карточку под ваши требования. ИИ изменит только нужные поля, остальные останутся как есть.
+        </T>
+        {provider ? (
+          <T size={12} color={c.dim} style={{ marginBottom: 8 }}>Модель: {provider.name} · {aiModel || 'не выбрана'}</T>
+        ) : (
+          <Card style={{ borderColor: c.danger }}><T size={13} color={c.danger}>Нет подключённого провайдера. Добавьте API-провайдера в настройках.</T></Card>
+        )}
+        <Field
+          label="Инструкция для ИИ"
+          placeholder="Например: переделай персонажа под тёмное фэнтези, сделай её ведьмой, перепиши описание, характер, сценарий и приветствие…"
+          multiline
+          value={aiPrompt}
+          onChangeText={setAiPrompt}
+        />
+        <Btn icon="sparkles-outline" title={aiBusy ? 'ИИ переписывает…' : 'Переписать с ИИ'} loading={aiBusy} disabled={aiBusy || !aiPrompt.trim() || !provider || !aiModel} onPress={runAI} />
+        {aiUndo && !aiBusy && <Btn small kind="ghost" icon="arrow-undo-outline" title="Отменить изменения ИИ" style={{ marginTop: 8 }} onPress={undoAI} />}
+        {!!aiResult && <T size={12} color={c.ok} style={{ marginTop: 10 }}>{aiResult}</T>}
+        {!!aiError && <T size={12} color={c.danger} style={{ marginTop: 10 }}>{aiError}</T>}
+        <T size={12} color={c.dim} style={{ marginTop: 12 }}>ИИ может изменить имя, краткое описание, описание, личность, сценарий, приветствия, примеры диалогов, стиль общения, теги, папку, System Prompt, post-history инструкции, авторские заметки и Creator Notes. Встроенный лорбук и метаданные не меняются.</T>
       </>}
       <H>Экспорт</H>
       <Row style={{ flexWrap: 'wrap' }}>
