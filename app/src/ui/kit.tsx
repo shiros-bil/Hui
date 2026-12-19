@@ -85,6 +85,7 @@ export function Field({ label, hint, multiline, value, onChangeText, ...rest }: 
     <View style={{ marginBottom: 12 }}>
       {label ? <T size={13} color={c.sub} style={{ marginBottom: 6 }}>{label}</T> : null}
       <TextInput
+        key={multiline ? 'multiline' : 'single'}
         value={value}
         onChangeText={onChangeText}
         multiline={multiline}

@@ -5,12 +5,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 
-const DURATION = 1500;
+const DURATION = 420;
 const SPAN = 0.42; // part of the timeline a single particle is in flight
 
 function Dust({ uri, w, h, v }: { uri: string; w: number; h: number; v: Animated.Value }) {
   const tiles = useMemo(() => {
-    const t = Math.max(6, Math.sqrt((w * h) / 420)); // ~420 particles
+    const t = Math.max(8, Math.sqrt((w * h) / 160)); // ~160 particles (faster than 420)
     const cols = Math.ceil(w / t), rows = Math.ceil(h / t);
     const out = [];
     for (let r = 0; r < rows; r++) for (let col = 0; col < cols; col++) {
@@ -60,7 +60,7 @@ export function DyingRow({ dying, onDone, children, style }: { dying: boolean; o
   useEffect(() => {
     if (!dying) return;
     let cancelled = false;
-    const fallback = () => Animated.timing(fade, { toValue: 0, duration: 450, useNativeDriver: true }).start(() => onDone());
+    const fallback = () => Animated.timing(fade, { toValue: 0, duration: 200, useNativeDriver: true }).start(() => onDone());
     captureRef(ref, { format: 'png', quality: 1, result: 'tmpfile' })
       .then((uri) => {
         if (cancelled) return;

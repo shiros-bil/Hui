@@ -122,7 +122,7 @@ export default function CharacterEdit() {
         <Btn small kind={tab === 'adv' ? 'primary' : 'ghost'} title="Расширенное" onPress={() => setTab('adv')} />
         <Btn small kind={tab === 'ai' ? 'primary' : 'ghost'} title="ИИ" onPress={() => setTab('ai')} />
       </Row>
-      {tab === 'main' ? <>
+      {tab === 'main' ? <React.Fragment key="main">
         <Field label="Краткое описание (tagline)" value={ch.shortDescription} onChangeText={(v) => set('shortDescription', v)} />
         <Field label="Описание / биография ({{description}})" multiline value={ch.description} onChangeText={(v) => set('description', v)} />
         <Field label="Личность ({{personality}})" multiline value={ch.personality} onChangeText={(v) => set('personality', v)} />
@@ -139,7 +139,7 @@ export default function CharacterEdit() {
         <Field label="Стиль общения" multiline value={ch.speakingStyle} onChangeText={(v) => set('speakingStyle', v)} />
         <Field label="Теги (через запятую)" value={ch.tags.join(', ')} onChangeText={(v) => set('tags', v.split(',').map((x) => x.trim()).filter(Boolean))} />
         <Field label="Папка / категория" value={ch.folder ?? ''} onChangeText={(v) => set('folder', v || undefined)} />
-      </> : tab === 'adv' ? <>
+      </React.Fragment> : tab === 'adv' ? <React.Fragment key="adv">
         <Field label="Character Instructions / System Prompt персонажа ({{original}} = основной промпт)" multiline value={ch.systemPrompt} onChangeText={(v) => set('systemPrompt', v)} />
         <Field label="Post-History Instructions персонажа" multiline value={ch.postHistoryInstructions} onChangeText={(v) => set('postHistoryInstructions', v)} />
         <Field label="Авторские заметки (Author's Note по умолчанию для новых чатов)" multiline value={ch.authorNotes} onChangeText={(v) => set('authorNotes', v)} />
@@ -155,7 +155,7 @@ export default function CharacterEdit() {
         <H>Метаданные (extensions JSON)</H>
         <T size={12} color={c.dim} selectable>{JSON.stringify(ch.extensions).slice(0, 800) || '{}'}</T>
         {ch.source && <T size={12} color={c.dim}>Источник: {ch.source}</T>}
-      </> : <>
+      </React.Fragment> : <React.Fragment key="ai">
         <T size={13} color={c.sub} style={{ lineHeight: 18, marginBottom: 8 }}>
           Опишите, что нужно сделать с карточкой: создать персонажа с нуля или переписать/дополнить импортированную карточку под ваши требования. ИИ изменит только нужные поля, остальные останутся как есть.
         </T>
@@ -176,7 +176,7 @@ export default function CharacterEdit() {
         {!!aiResult && <T size={12} color={c.ok} style={{ marginTop: 10 }}>{aiResult}</T>}
         {!!aiError && <T size={12} color={c.danger} style={{ marginTop: 10 }}>{aiError}</T>}
         <T size={12} color={c.dim} style={{ marginTop: 12 }}>ИИ может изменить имя, краткое описание, описание, личность, сценарий, приветствия, примеры диалогов, стиль общения, теги, папку, System Prompt, post-history инструкции, авторские заметки и Creator Notes. Встроенный лорбук и метаданные не меняются.</T>
-      </>}
+      </React.Fragment>}
       <H>Экспорт</H>
       <Row style={{ flexWrap: 'wrap' }}>
         <Btn small kind="ghost" title="PNG (V2+V3)" onPress={() => exportCard('png')} />
